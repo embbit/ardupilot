@@ -51,6 +51,7 @@ private:
         INIT_ENABLE = 0,
         INIT_CLEAR_ALARM,
         INIT_SUBDIVISION,
+        INIT_ENCODER_RES,
         INIT_START_SPD,
         INIT_MAX_SPD,
         INIT_ACCEL,

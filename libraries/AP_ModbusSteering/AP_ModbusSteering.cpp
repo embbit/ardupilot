@@ -27,6 +27,7 @@ constexpr uint16_t REG_HOME_SPD = 0x0041;
 constexpr uint16_t REG_HOME_CRAWL = 0x0042;
 constexpr uint16_t REG_HOME_ACCEL = 0x0043;
 constexpr uint16_t REG_TRACK_ERR = 0x0052;
+constexpr uint16_t REG_ENCODER_RES = 0x0051;
 constexpr uint16_t AUX_ALARM_CLEAR = 0x0004;
 constexpr uint16_t AUX_POS_ZERO = 0x0008;
 constexpr uint16_t MOTION_SPEED = 0x0008;
@@ -607,6 +608,10 @@ void AP_ModbusSteering::send_current()
     case Phase::INIT_SUBDIVISION:
         send_u16(REG_SUBDIVISION, SUBDIVISION_PPR);
         break;
+    case Phase::INIT_ENCODER_RES:
+        // Pin the encoder to 1000 lines so pulse constants mean 4000/rev.
+        send_u16(REG_ENCODER_RES, 0x0000);
+        break;
     case Phase::INIT_START_SPD:
         send_u16(REG_START_SPD, (uint16_t)constrain_int16(start_speed.get(), 2, 300));
         break;
@@ -709,6 +714,9 @@ void AP_ModbusSteering::advance_after_echo()
         _phase = Phase::INIT_SUBDIVISION;
         break;
     case Phase::INIT_SUBDIVISION:
+        _phase = Phase::INIT_ENCODER_RES;
+        break;
+    case Phase::INIT_ENCODER_RES:
         _phase = Phase::INIT_START_SPD;
         break;
     case Phase::INIT_START_SPD:
