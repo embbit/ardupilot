@@ -37,6 +37,10 @@ constexpr uint16_t MOTION_ESTOP = 0x0040;
 constexpr uint16_t STATUS_HOME_DONE = (1U << 1);
 constexpr uint16_t STATUS_RUNNING = (1U << 2);
 constexpr uint16_t STATUS_ALARM = (1U << 3);
+// Drive error codes, register 0x0004 (polled together with the status word).
+constexpr uint16_t ERR_OVERCURRENT = 1;
+constexpr uint16_t ERR_OVERVOLTAGE = 2;
+constexpr uint16_t ERR_DEVIATION = 4;
 constexpr uint16_t DI_X1 = (1U << 1);
 constexpr uint16_t DI_X2 = (1U << 2);
 constexpr uint16_t DI_LIMIT_MASK = (DI_X1 | DI_X2);
@@ -933,7 +937,17 @@ void AP_ModbusSteering::begin_mid()
 
 void AP_ModbusSteering::begin_backoff(const char *why)
 {
-    if (_back_tries >= BACK_MAX_TRIES) {
+    // Retry budget by drive error code: overcurrent means a jam, retrying
+    // just slams it again; deviation gets a single retry; anything else
+    // (incl. pure stalls with no drive alarm) keeps the full budget.
+    uint8_t max_tries = BACK_MAX_TRIES;
+    if (_err_code == ERR_OVERCURRENT) {
+        max_tries = 0;
+    } else if (_err_code == ERR_DEVIATION) {
+        max_tries = 1;
+    }
+    if (_back_tries >= max_tries) {
+        GCS_SEND_TEXT(MAV_SEVERITY_WARNING, "CL57R: err %u, no retry", (unsigned)_err_code);
         abort_home(why, true);
         return;
     }
@@ -943,8 +957,8 @@ void AP_ModbusSteering::begin_backoff(const char *why)
     _awaiting_echo = false;
     _got_echo = false;
     _init_attempts = 0;
-    GCS_SEND_TEXT(MAV_SEVERITY_WARNING, "CL57R: backoff %u (%s)",
-                  (unsigned)_back_tries, why);
+    GCS_SEND_TEXT(MAV_SEVERITY_WARNING, "CL57R: backoff %u (%s) err %u",
+                  (unsigned)_back_tries, why, (unsigned)_err_code);
 }
 
 void AP_ModbusSteering::abort_home(const char *reason, bool estop)
