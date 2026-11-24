@@ -1275,6 +1275,81 @@ def run_cal_stall():
             pass
 
 
+def run_cal_alarm_retry():
+    """Deviation alarm (code 4) during seek: exactly one backoff retry, then abort."""
+    ctl = default_control_file()
+    procs, _sitl, _sim = start_rover_and_sim(control_file=ctl)
+    try:
+        mavlink, events = connect_ready()
+        if mavlink is None:
+            return 1
+        set_cal_defaults(mavlink, crawl_spd=200, home_spd=400)
+        set_param(mavlink, "OB_STR_CAL_TRIG", 1, mavutil.mavlink.MAV_PARAM_TYPE_INT8)
+        deadline = time.time() + 15
+        saw_seek = False
+        while time.time() < deadline:
+            collect_mavlink_events(mavlink, 0.2, events)
+            if any("seek 1" in t for t in events):
+                saw_seek = True
+                break
+        if not saw_seek:
+            print("FAIL: alarm retry test never reached native home")
+            return 1
+        write_sim_control(ctl, "ALARM")
+        deadline = time.time() + 15
+        saw_backoff = False
+        while time.time() < deadline:
+            collect_mavlink_events(mavlink, 0.2, events)
+            if any("backoff 1" in t and "err 4" in t for t in events):
+                saw_backoff = True
+                break
+            if any("cal aborted" in t for t in events):
+                print("FAIL: aborted on first deviation alarm, expected one retry")
+                return 1
+        if not saw_backoff:
+            print("FAIL: no backoff with err 4 after first deviation alarm")
+            return 1
+        # Wait for the reseek, then raise the second alarm: budget exhausted.
+        deadline = time.time() + 30
+        reseeked = False
+        while time.time() < deadline:
+            collect_mavlink_events(mavlink, 0.2, events)
+            if sum("seek 1" in t for t in events) >= 2:
+                reseeked = True
+                break
+            if any("cal aborted" in t for t in events):
+                print("FAIL: abort before reseek after first deviation alarm")
+                return 1
+        if not reseeked:
+            print("FAIL: no reseek after deviation backoff")
+            return 1
+        write_sim_control(ctl, "ALARM")
+        deadline = time.time() + 15
+        aborted = False
+        while time.time() < deadline:
+            collect_mavlink_events(mavlink, 0.3, events)
+            if any("cal aborted -> idle" in t for t in events):
+                aborted = True
+                break
+            if any("CL57R: calibrated" in t for t in events):
+                print("FAIL: calibrated despite repeated deviation alarm")
+                return 1
+        if not aborted:
+            print("FAIL: no abort after second deviation alarm")
+            return 1
+        if not any("err 4, no retry" in t for t in events):
+            print("FAIL: missing 'err 4, no retry' evidence")
+            return 1
+        print("PASS: deviation alarm gets one retry, second alarm aborts")
+        return 0
+    finally:
+        stop_procs(procs)
+        try:
+            os.remove(ctl)
+        except OSError:
+            pass
+
+
 def run_cal_both_di():
     """Stuck both-DI bits must not block native MOTION_HOME (drive seeks limits)."""
     ctl = default_control_file()
@@ -1516,6 +1591,7 @@ def main():
             "cal-rx-abort",
             "cal-timeout",
             "cal-stall",
+            "cal-alarm-retry",
             "cal-both-di",
             "link-to-zero",
             "follow-alarm",
@@ -1567,6 +1643,7 @@ def main():
         ("cal-rx-abort", "=== CAL RX ABORT ===", run_cal_rx_abort),
         ("cal-timeout", "=== CAL_TO HOME TIMEOUT ===", run_cal_timeout),
         ("cal-stall", "=== CAL STALL RECOVER ===", run_cal_stall),
+        ("cal-alarm-retry", "=== CAL DEVIATION ALARM RETRY ===", run_cal_alarm_retry),
         ("cal-both-di", "=== CAL BOTH DI STUCK ===", run_cal_both_di),
         ("link-to-zero", "=== LINK_TO=0 NO STOP ===", run_link_to_zero),
         ("follow-alarm", "=== FOLLOW ALARM ===", run_follow_alarm),
