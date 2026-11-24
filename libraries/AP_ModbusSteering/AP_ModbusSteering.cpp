@@ -215,7 +215,7 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @DisplayName: Drive tracking-error limit
     // @Description: Written to CL57R 0x0052. Following error beyond this many pulses raises a drive alarm (e.g. rudder jammed on the mechanical stop). Smaller trips faster.
     // @Units: pulses
-    // @Range: 100 65535
+    // @Range: 400 65535
     // @User: Standard
     AP_GROUPINFO("TRK_ERR", 20, AP_ModbusSteering, track_err_limit, TRACK_ERR_DEFAULT),
 
@@ -632,7 +632,7 @@ void AP_ModbusSteering::send_current()
         send_u16(REG_POS_MODE, 0x0001);
         break;
     case Phase::INIT_TRACK_ERR:
-        send_u16(REG_TRACK_ERR, (uint16_t)constrain_int32(track_err_limit.get(), 100, 65535));
+        send_u16(REG_TRACK_ERR, (uint16_t)constrain_int32(track_err_limit.get(), 400, 65535));
         break;
 
     case Phase::CAL_STOP:
