@@ -833,6 +833,9 @@ void AP_ModbusSteering::advance_after_echo()
         _phase = Phase::BACK_POLL;
         _back_start_ms = AP_HAL::millis();
         _last_progress_enc = _actual_pulses;
+        // The status word may still carry the pre-clear alarm bit; the alarm
+        // check in BACK_POLL waits for a fresh post-clear status frame.
+        _got_status = false;
         break;
 
     case Phase::ABORT_STOP:
@@ -1220,7 +1223,7 @@ void AP_ModbusSteering::evaluate_back_poll(uint32_t now)
         GCS_SEND_TEXT(MAV_SEVERITY_INFO, "CL57R: backoff done, reseek");
         return;
     }
-    if ((_status_word & STATUS_ALARM) != 0) {
+    if (_got_status && (_status_word & STATUS_ALARM) != 0) {
         abort_home("alarm during backoff", true);
     }
 }
