@@ -183,7 +183,6 @@ private:
     bool _got_status = false;
     bool _got_di = false;
     bool _saw_home_clear = false;
-    bool _saw_home_run = false;
     bool _saw_limit = false;
     bool _use_estop = false;
     uint8_t _home_leg = 0;       // 0=first, 1=second
@@ -197,7 +196,6 @@ private:
     int32_t _encoder_raw = 0;
     int32_t _encoder_offset = 0;
     int32_t _last_progress_enc = 0;
-    int32_t _leg1_travel = 0;
     int32_t _leg_peak_travel = 0;
     int32_t _measured_half_travel = 0;
     int32_t _mid_target = 0;

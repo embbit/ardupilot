@@ -760,7 +760,6 @@ void AP_ModbusSteering::advance_after_echo()
         _last_progress_enc = _actual_pulses;
         _leg_peak_travel = 0;
         _saw_home_clear = false;
-        _saw_home_run = false;
         _saw_limit = false;
         _got_status = false;
         _got_di = false;
@@ -866,7 +865,6 @@ void AP_ModbusSteering::start_home()
     _back_tries = 0;
     _use_estop = false;
     _measured_half_travel = 0;
-    _leg1_travel = 0;
     _leg_dir = 0;
     _encoder_raw = 0;
     _encoder_offset = 0;
@@ -999,9 +997,6 @@ void AP_ModbusSteering::evaluate_cal_wait(uint32_t now)
     if ((_status_word & STATUS_HOME_DONE) == 0) {
         _saw_home_clear = true;
     }
-    if ((_status_word & STATUS_RUNNING) != 0) {
-        _saw_home_run = true;
-    }
     if ((_di_word & home_limit_bit()) != 0) {
         _saw_limit = true;
     }
@@ -1033,7 +1028,6 @@ void AP_ModbusSteering::evaluate_cal_wait(uint32_t now)
         (_status_word & STATUS_HOME_DONE) != 0 &&
         _saw_limit) {
         if (_home_leg == 0) {
-            _leg1_travel = _leg_peak_travel;
             _home_leg = 1;
             _back_tries = 0;
             begin_leg_prep();
@@ -1062,9 +1056,6 @@ void AP_ModbusSteering::evaluate_cal_wait(uint32_t now)
         }
         begin_mid();
     }
-
-    (void)_saw_home_run;
-    (void)_leg1_travel;
 }
 
 void AP_ModbusSteering::evaluate_mid_follow(uint32_t now)
