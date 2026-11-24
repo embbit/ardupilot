@@ -52,9 +52,8 @@ constexpr uint32_t STALL_GRACE_MS = 1000;
 constexpr uint32_t STALL_WINDOW_MS = 800;
 constexpr int32_t STALL_MIN_PULSES = 80;
 constexpr int32_t MIN_MEASURED_TRAVEL = 1000;
-constexpr uint32_t BACK_MAX_MS = 4000;
-constexpr int32_t BACK_RELEASE_PULSES = 1500;
-constexpr int32_t BACK_CAP_PULSES = 12000;
+constexpr int32_t BACK_RELEASE_PULSES = 40000;   // backoff target: 10 motor rev at 4000 ppr
+constexpr int32_t BACK_CAP_PULSES = 48000;       // hard cap: 12 motor rev
 constexpr uint8_t BACK_MAX_TRIES = 2;
 constexpr int32_t CL57R_STEPS_PER_REV = 4000;
 constexpr uint32_t LINK_LOST_CONFIRM_MS = 500;
@@ -1184,9 +1183,12 @@ void AP_ModbusSteering::evaluate_back_poll(uint32_t now)
 {
     const int32_t traveled = abs(_actual_pulses - _last_progress_enc);
     const bool limit_clear = (_di_word & home_limit_bit()) == 0;
+    // Timeout scales with crawl speed so the 10-rev target stays reachable.
+    const uint32_t back_timeout_ms = (uint32_t)(BACK_RELEASE_PULSES / CL57R_STEPS_PER_REV) *
+                                     60000UL / home_crawl_rpm() + 3000;
     if ((limit_clear && traveled >= BACK_RELEASE_PULSES) ||
         traveled >= BACK_CAP_PULSES ||
-        (now - _back_start_ms) > BACK_MAX_MS) {
+        (now - _back_start_ms) > back_timeout_ms) {
         // Stop and re-enter seek prep for the same leg.
         _use_estop = false;
         _phase = Phase::CAL_STOP;
