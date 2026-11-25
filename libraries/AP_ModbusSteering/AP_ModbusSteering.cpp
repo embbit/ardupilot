@@ -1647,12 +1647,12 @@ bool AP_ModbusSteering::rc_rising_edge(int8_t ch, bool &was_high) const
 
 void AP_ModbusSteering::poll_triggers()
 {
-    // RC override path is used by GCS joystick and bench scripts; it must
-    // work whenever the library is live, not only in MANUAL mode.
-    if (rc_override_active()) {
-        _rc_override_seen = true;
-    }
-    if (_rc_override_seen) {
+    // Buttons may be driven by a real TX or by RC overrides (GCS joystick,
+    // bench scripts). At override-session start the channel levels can jump
+    // arbitrarily, so latch that first sample without firing; genuine edges
+    // after it are honoured either way.
+    const bool override_now = rc_override_active();
+    if (override_now && !_rc_override_seen) {
         rc_rising_edge(cal_ch.get(), _cal_was_high);
         rc_rising_edge(rst_ch.get(), _rst_was_high);
     } else {
@@ -1667,6 +1667,7 @@ void AP_ModbusSteering::poll_triggers()
             GCS_SEND_TEXT(MAV_SEVERITY_INFO, "CL57R: alarm clear (RC)");
         }
     }
+    _rc_override_seen = override_now;
 
     const int8_t trig = cal_trig.get();
     if (!_cal_trig_inited) {

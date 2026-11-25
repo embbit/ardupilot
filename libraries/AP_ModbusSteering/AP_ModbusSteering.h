@@ -212,6 +212,8 @@ private:
     uint8_t _neg_end_bit = 0x04;  // limit input at the encoder-negative end (set by cal)
     int8_t _cal_trig_last = 0;
     bool _cal_trig_inited = false;
+    // Override activity on the previous tick; used to latch the first
+    // sample of an override session without firing button edges.
     bool _rc_override_seen = false;
     bool _rst_was_high = false;
     bool _cal_was_high = false;
