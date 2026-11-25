@@ -1465,9 +1465,20 @@ void AP_ModbusSteering::handle_run(uint32_t now, float steering_out)
                 stop_follow_leg(now);
                 return;
             }
-        } else if (abs_err <= crawl_coast) {
-            stop_follow_leg(now);
-            return;
+        } else {
+            // A distant target arrived mid-creep: this drive ignores MAX_SPD
+            // changes while speed mode runs, so the only way to speed up is
+            // to stop and let the next tick start a properly sized leg. The
+            // doubling hysteresis keeps a moving target from thrashing the
+            // leg into stop/restart churn.
+            if (creep_rpm_cap > 2 * abs(_follow_last_rpm) + FOLLOW_RPM_UPDATE) {
+                stop_follow_leg(now);
+                return;
+            }
+            if (abs_err <= crawl_coast) {
+                stop_follow_leg(now);
+                return;
+            }
         }
         if ((now - _follow_progress_ms) > FOLLOW_REASSERT_MS) {
             _follow_progress_ms = now;
