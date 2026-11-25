@@ -387,9 +387,13 @@ def run_sitl(link_drop_delay=None, link_down_duration=None, mute_reads=False):
                 return 1
             print("PASS: link failsafe still detects dead reads")
             # After UNMUTE, polls are answered again: a quiet stick must keep
-            # the link up (write echoes alone had already re-armed it).
+            # the link up (write echoes alone had already re-armed it). A
+            # failsafe round already in flight from the muted tail (lost +
+            # restored) can land right after the UNMUTE — drain it first.
             events.clear()
             write_sim_control(ctl, "UNMUTE")
+            send_stick(1500, "CENTER", hold_s=2)
+            events.clear()
             send_stick(1500, "CENTER", hold_s=4)
             if any("Modbus link lost" in t or "Modbus link still down" in t for t in events):
                 print("FAIL: link lost again after UNMUTE with polls answered")
@@ -502,10 +506,10 @@ def run_sitl(link_drop_delay=None, link_down_duration=None, mute_reads=False):
             pass
 
 
-def wait_for_log(lines, needle, timeout_s):
+def wait_for_log(lines, needle, timeout_s, start=0):
     deadline = time.time() + timeout_s
     while time.time() < deadline:
-        if any(needle in line for line in lines):
+        if any(needle in line for line in lines[start:]):
             return True
         time.sleep(0.05)
     return False
@@ -729,10 +733,11 @@ def run_rc_buttons():
             return 1
         print("PASS: tracking alarm injected")
 
+        mark = len(sim_lines)
         hold_rc(mavlink, events, 0.5, ch6=1500, ch7=1500)
         hold_rc(mavlink, events, 0.8, ch6=1900, ch7=1500)
         hold_rc(mavlink, events, 0.5, ch6=1500, ch7=1500)
-        if not wait_for_log(sim_lines, "ALARM CLEAR write", 5):
+        if not wait_for_log(sim_lines, "ALARM CLEAR write", 5, start=mark):
             print("FAIL: reset button did not write alarm clear")
             return 1
         print("PASS: reset button cleared alarm")
