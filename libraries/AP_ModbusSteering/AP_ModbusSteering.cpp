@@ -68,6 +68,7 @@ constexpr int32_t ENCODER_ZERO_WINDOW = 5000;
 constexpr uint32_t FOLLOW_REASSERT_MS = 2500;
 constexpr int32_t FOLLOW_MIN_MOVE_PULSES = 200;
 constexpr int16_t FOLLOW_MIN_RPM = 60;
+constexpr int16_t MID_CRUISE_MAX_RPM = 200;
 constexpr int16_t FOLLOW_RPM_UPDATE = 30;
 }
 
@@ -345,7 +346,11 @@ int16_t AP_ModbusSteering::backoff_signed_rpm() const
 
 int16_t AP_ModbusSteering::mid_cruise_rpm() const
 {
-    return (int16_t)home_seek_rpm();
+    // Cap the mid-leg cruise so a poll stall (SITL host jitter, UART hiccup)
+    // cannot carry the shaft through the brake window unseen: at 200 rpm a
+    // 1.5 s blind spot is ~20000 pulses, inside the window, and the encoder
+    // delta stays below the MID_JUMP discard threshold.
+    return (int16_t)MIN((int16_t)home_seek_rpm(), (int16_t)MID_CRUISE_MAX_RPM);
 }
 
 int32_t AP_ModbusSteering::mid_brake_pulses() const
@@ -353,15 +358,18 @@ int32_t AP_ModbusSteering::mid_brake_pulses() const
     // Fast-cruise stage ends this far before the mid. The speed switch is
     // two echo-paced phases (~0.5-0.7 s) during which the shaft keeps
     // cruising, so the window must cover that latency plus a crawl runway.
-    const int32_t v = (int32_t)home_seek_rpm() * CL57R_STEPS_PER_REV / 60;
+    const int32_t v = (int32_t)mid_cruise_rpm() * CL57R_STEPS_PER_REV / 60;
     return v * 7 / 10 + 8000;
 }
 
 int32_t AP_ModbusSteering::mid_final_pulses() const
 {
-    // Halt chain latency (~0.3-0.4 s) at crawl speed, with a floor.
+    // Stop distance from crawl: decel coast (the drive ramps at the crawl
+    // MAX_SPD written for the final stage) plus halt-chain latency (STOP
+    // echo + one status poll) at crawl speed.
     const int32_t v = (int32_t)FOLLOW_MIN_RPM * CL57R_STEPS_PER_REV / 60;
-    return MAX((int32_t)1200, v * 2 / 5);
+    const int32_t decel_ms = constrain_int16(acc_ms.get(), 100, 2000);
+    return MAX((int32_t)1200, v * decel_ms / 2000 + v * 3 / 10);
 }
 
 uint8_t AP_ModbusSteering::rtu_frame_len(const uint8_t *buf, uint8_t avail) const
