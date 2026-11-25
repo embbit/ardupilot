@@ -1382,9 +1382,13 @@ void AP_ModbusSteering::handle_run(uint32_t now, float steering_out)
 
     const int32_t fast_v = (int32_t)run_speed_rpm() * CL57R_STEPS_PER_REV / 60;
     const int32_t decel_ms = constrain_int16(acc_ms.get(), 100, 2000);
-    // Deceleration distance plus 100 ms control latency and one 200 ms DI poll.
-    const int32_t limit_margin = fast_v * decel_ms / 2000 + fast_v * 3 / 10;
-    const int32_t limit = MAX((int32_t)0, travel_limit_pulses() - limit_margin);
+    const int32_t arrive = MAX(pos_db.get(), (int32_t)800);
+    // Commandable range: calibrated travel minus a standoff from the switch.
+    // Overshoot protection lives in the follow legs (a fast leg stops
+    // fast_coast before the target, creep lands inside the arrive window);
+    // clamping the range by the full-speed stop distance zeroed it whenever
+    // MAX_SPD was high relative to the travel.
+    const int32_t limit = MAX((int32_t)0, travel_limit_pulses() - MAX((int32_t)2000, 2 * arrive));
     const float stick = constrain_float(steering_out, -1.0f, 1.0f);
     const int32_t target = (int32_t)(stick * (float)limit);
     _debug_target = target;
@@ -1444,7 +1448,6 @@ void AP_ModbusSteering::handle_run(uint32_t now, float steering_out)
     // start (or re-start), never mid-run.
     const int32_t err = target - _actual_pulses;
     const int32_t abs_err = abs(err);
-    const int32_t arrive = MAX(pos_db.get(), (int32_t)800);
     const int32_t fast_coast = fast_v / 10 + fast_v * decel_ms / 2000;
     const int16_t creep_rpm_cap = (int16_t)MAX((int16_t)FOLLOW_MIN_RPM, (int16_t)(abs_err * 60 / 6000));
     const int32_t crawl_v = (int32_t)MIN((int16_t)run_speed_rpm(), creep_rpm_cap) * CL57R_STEPS_PER_REV / 60;
