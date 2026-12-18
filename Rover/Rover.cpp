@@ -590,6 +590,26 @@ void Rover::modbus_steering_update()
 
     modbus_steering.update(current_steering);
 
+    // Steering failsafe: once armed, a faulted drive or a dead Modbus link
+    // means there is no directional control, so cut propulsion (disarm).
+    // Steering itself keeps working while disarmed for bench checks.
+    static uint32_t steering_failsafe_ms;
+    const bool steering_bad = modbus_steering.enabled() &&
+                              (modbus_steering.alarmed() ||
+                               !modbus_steering.link_ok() ||
+                               !modbus_steering.homed());
+    if (arming.is_armed() && steering_bad) {
+        if (steering_failsafe_ms == 0) {
+            steering_failsafe_ms = now_ms;
+        } else if ((now_ms - steering_failsafe_ms) >= 200U) {
+            steering_failsafe_ms = 0;
+            GCS_SEND_TEXT(MAV_SEVERITY_CRITICAL, "CL57R: steering failsafe, disarming");
+            arming.disarm(AP_Arming::Method::FAILSAFE_ACTION_TERMINATE);
+        }
+    } else {
+        steering_failsafe_ms = 0;
+    }
+
     // STR_IN: if this stays 0 while moving QGC sticks, joystick is not reaching us.
     static uint32_t last_str_in_ms;
     if (now_ms - last_str_in_ms >= 100) {

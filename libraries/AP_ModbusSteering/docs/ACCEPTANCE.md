@@ -3,7 +3,7 @@
 ## Firmware
 
 - Build: `./waf rover` (board DAKEFPVH743 or SITL)
-- Tag in GCS: `CL57R: using SERIALn v14.7-run`
+- Tag in GCS: `CL57R: using SERIALn v14.8-run`
 
 ## Bring-up sequence
 
@@ -18,6 +18,7 @@
 
 ## Failure paths
 
+- Armed + steering link lost or drive alarm: `CL57R: steering failsafe, disarming`; vehicle disarms after ~200 ms of bad steering state
 - OT / stall during seek: backoff then reseek; after 2 tries → abort → idle
 - `CAL_TRIG=2` / `RST_CH`: alarm clear (disarmed)
 - Cal while armed: ignored
