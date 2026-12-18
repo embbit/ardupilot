@@ -826,12 +826,16 @@ def run_modbus_simulator(link_drop_delay=None, link_down_duration=None, encoder_
                                 qty = (req[4] << 8) | req[5]
                                 response.append(slave_id)
                                 response.append(0x03)
-                                response.append(0x02 if qty <= 1 else 0x04)
+                                response.append(0x02 if qty <= 1 else (0x04 if qty == 2 else 0x06))
                                 response.append(0)
                                 response.append(motor.status_word & 0xFF)
                                 if qty >= 2:
                                     response.append(0)
                                     response.append(motor.error_code & 0xFF)
+                                if qty >= 3:
+                                    di = motor.di_word()
+                                    response.append((di >> 8) & 0xFF)
+                                    response.append(di & 0xFF)
                         elif reg_addr == 0x0005:
                             di = motor.di_word()
                             response.append(slave_id)
