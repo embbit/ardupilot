@@ -559,6 +559,99 @@ def heartbeat_armed(mavlink, timeout_s):
     return False
 
 
+def run_steering_failsafe():
+    """Armed steering failure (drive alarm or Modbus link loss) must disarm."""
+    ctl = default_control_file()
+    procs, _sitl, _sim = start_rover_and_sim(control_file=ctl)
+    try:
+        mavlink, events = connect_ready()
+        if mavlink is None:
+            return 1
+        set_param(mavlink, "ARMING_SKIPCHK", -1, mavutil.mavlink.MAV_PARAM_TYPE_INT32)
+        time.sleep(0.3)
+        if not calibrate_via_param(mavlink, events):
+            return 1
+        if not wait_mid_travel(mavlink, events):
+            print("FAIL: mid-travel not reached before failsafe test")
+            return 1
+        mavlink.set_mode_apm("MANUAL")
+        time.sleep(0.3)
+
+        def wait_steering_disarm(timeout_s):
+            deadline = time.time() + timeout_s
+            disarmed = False
+            saw_text = False
+            while time.time() < deadline:
+                mavlink.mav.rc_channels_override_send(
+                    mavlink.target_system,
+                    mavlink.target_component,
+                    1900, 0, 1500, 1500, 1500, 1500, 1500, 1500,
+                )
+                msg = mavlink.recv_match(type=["HEARTBEAT", "STATUSTEXT"], blocking=True, timeout=0.2)
+                if msg is None:
+                    continue
+                if msg.get_type() == "STATUSTEXT":
+                    print(f"[MAV] {msg.text}")
+                    events.append(msg.text)
+                    if "steering failsafe" in msg.text:
+                        saw_text = True
+                elif msg.get_srcSystem() == 1 and msg.get_srcComponent() == 1:
+                    if not (msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED):
+                        disarmed = True
+                if disarmed and saw_text:
+                    break
+            return disarmed, saw_text
+
+        # 1) Drive alarm while armed and steering.
+        events.clear()
+        try_arm(mavlink)
+        if not heartbeat_armed(mavlink, 4.0):
+            print("FAIL: could not arm for alarm failsafe test")
+            return 1
+        for _ in range(4):
+            hold_rc(mavlink, events, 0.25, ch1=1900)
+        write_sim_control(ctl, "ALARM")
+        disarmed, saw_text = wait_steering_disarm(8)
+        if not saw_text:
+            print(f"FAIL: no steering failsafe text on drive alarm (disarmed={disarmed})")
+            return 1
+        if not disarmed:
+            print("FAIL: stayed armed on drive alarm")
+            return 1
+        print("PASS: drive alarm disarms while armed")
+
+        # Clear the injected alarm and let the driver see the clean status.
+        events.clear()
+        set_param(mavlink, "OB_STR_CAL_TRIG", 2, mavutil.mavlink.MAV_PARAM_TYPE_INT8)
+        time.sleep(1.5)
+        collect_mavlink_events(mavlink, 1.0, events)
+
+        # 2) Modbus link loss while armed and steering.
+        events.clear()
+        try_arm(mavlink)
+        if not heartbeat_armed(mavlink, 4.0):
+            print("FAIL: could not re-arm after alarm clear")
+            return 1
+        for _ in range(4):
+            hold_rc(mavlink, events, 0.25, ch1=1900)
+        write_sim_control(ctl, "DROP 6")
+        disarmed, saw_text = wait_steering_disarm(8)
+        if not saw_text:
+            print(f"FAIL: no steering failsafe text on link loss (disarmed={disarmed})")
+            return 1
+        if not disarmed:
+            print("FAIL: stayed armed on link loss")
+            return 1
+        print("PASS: link loss disarms while armed")
+        return 0
+    finally:
+        stop_procs(procs)
+        try:
+            os.remove(ctl)
+        except OSError:
+            pass
+
+
 def run_param_trigger():
     wipe_sitl_eeprom()
     sitl_lines = []
@@ -1600,6 +1693,7 @@ def main():
             "cal-both-di",
             "link-to-zero",
             "follow-alarm",
+            "steering-failsafe",
             "run-limit",
             "mid-stale",
             "coverage",
@@ -1652,6 +1746,7 @@ def main():
         ("cal-both-di", "=== CAL BOTH DI STUCK ===", run_cal_both_di),
         ("link-to-zero", "=== LINK_TO=0 NO STOP ===", run_link_to_zero),
         ("follow-alarm", "=== FOLLOW ALARM ===", run_follow_alarm),
+        ("steering-failsafe", "=== STEERING FAILSAFE DISARM ===", run_steering_failsafe),
         ("run-limit", "=== RUN LIMIT BACKSTOP ===", run_limit_hit),
         ("mid-stale", "=== MID ZERO VS STALE STATUS ===", run_mid_stale_status),
     )
