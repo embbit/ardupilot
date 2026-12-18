@@ -57,6 +57,7 @@ private:
         INIT_ACCEL,
         INIT_DECEL,
         INIT_ABS_MODE,
+        INIT_DI_ACTIVE,
         INIT_TRACK_ERR,
         IDLE_UNCAL,
 

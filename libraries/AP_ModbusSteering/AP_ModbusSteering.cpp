@@ -8,9 +8,10 @@
 extern const AP_HAL::HAL &hal;
 
 namespace {
-constexpr const char *CL57R_FW_TAG = "v14.4-run";
+constexpr const char *CL57R_FW_TAG = "v14.6-run";
 constexpr uint16_t REG_STATUS = 0x0003;
 constexpr uint16_t REG_DI_STATUS = 0x0005;
+constexpr uint16_t REG_DI_ACTIVE = 0x0010;
 constexpr uint16_t REG_ENCODER_POS = 0x0007;
 constexpr uint16_t REG_SUBDIVISION = 0x0023;
 constexpr uint16_t REG_START_SPD = 0x0030;
@@ -206,9 +207,9 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     AP_GROUPINFO("CAL_TO", 18, AP_ModbusSteering, cal_timeout_s, 0),
 
     // @Param: DI_INV
-    // @DisplayName: Invert limit DI X1/X2
-    // @Description: Invert CL57R DI bits for X1 (P-OT) and X2 (N-OT) after read.
-    // @Values: 0:Normal,1:InvertX1X2
+    // @DisplayName: Invert limit DI X1/X2 (NC switches)
+    // @Description: Configure CL57R DI active level for X1 (P-OT) and X2 (N-OT) as inverted for NC switches.
+    // @Values: 0:Normal (NO switches),1:InvertX1X2 (NC switches)
     // @User: Standard
     AP_GROUPINFO("DI_INV", 19, AP_ModbusSteering, di_inv, 0),
 
@@ -560,12 +561,7 @@ void AP_ModbusSteering::consume_rx()
                     _follow_stop_status_seen = true;
                 }
             } else if (_rx_expect == RxExpect::DI_INPUT && byte_count >= 2) {
-                const uint16_t raw = ((uint16_t)_rx_buf[offset + 3] << 8) | _rx_buf[offset + 4];
-                uint16_t di = raw;
-                if (di_inv.get() != 0) {
-                    di = (uint16_t)(di ^ DI_LIMIT_MASK);
-                }
-                _di_word = di;
+                _di_word = ((uint16_t)_rx_buf[offset + 3] << 8) | _rx_buf[offset + 4];
                 _got_di = true;
             } else if (_rx_expect == RxExpect::ENCODER && byte_count == 0x04 && frame_len >= 9) {
                 const uint16_t high_word = (_rx_buf[offset + 3] << 8) | _rx_buf[offset + 4];
@@ -638,6 +634,9 @@ void AP_ModbusSteering::send_current()
         break;
     case Phase::INIT_ABS_MODE:
         send_u16(REG_POS_MODE, 0x0001);
+        break;
+    case Phase::INIT_DI_ACTIVE:
+        send_u16(REG_DI_ACTIVE, di_inv.get() != 0 ? DI_LIMIT_MASK : 0);
         break;
     case Phase::INIT_TRACK_ERR:
         send_u16(REG_TRACK_ERR, (uint16_t)constrain_int32(track_err_limit.get(), 400, 65535));
@@ -744,6 +743,9 @@ void AP_ModbusSteering::advance_after_echo()
         _phase = Phase::INIT_ABS_MODE;
         break;
     case Phase::INIT_ABS_MODE:
+        _phase = Phase::INIT_DI_ACTIVE;
+        break;
+    case Phase::INIT_DI_ACTIVE:
         _phase = Phase::INIT_TRACK_ERR;
         break;
     case Phase::INIT_TRACK_ERR:
@@ -1034,19 +1036,20 @@ void AP_ModbusSteering::evaluate_cal_wait(uint32_t now)
     }
 
     // Native MOTION_HOME zeros the encoder at the limit; capture peak |enc|
-    // during the seek so lock-to-lock travel survives that zeroing.
+    // during the seek so lock-to-lock travel survives that zeroing. The peak
+    // also gives the seek direction: native homing ends with a short reverse
+    // crawl to the limit falling edge, so the last movement delta points
+    // opposite to the seek and must not be used for direction.
     const int32_t abs_enc = abs(_actual_pulses);
     if (abs_enc > _leg_peak_travel) {
         _leg_peak_travel = abs_enc;
+        if (abs_enc >= STALL_MIN_PULSES) {
+            _leg_dir = (_actual_pulses >= 0) ? 1 : -1;
+        }
     }
 
     const int32_t moved = abs(_actual_pulses - _last_progress_enc);
     if (moved >= STALL_MIN_PULSES) {
-        // Direction only from plausible motion: the drive zeroes its encoder
-        // at the limit, and that jump must not rewrite the seek direction.
-        if (moved < MID_JUMP_PULSES) {
-            _leg_dir = (_actual_pulses >= _last_progress_enc) ? 1 : -1;
-        }
         _last_progress_enc = _actual_pulses;
         _last_progress_ms = now;
     } else if ((now - _leg_start_ms) > STALL_GRACE_MS &&
@@ -1533,6 +1536,21 @@ void AP_ModbusSteering::handle_run(uint32_t now, float steering_out)
 void AP_ModbusSteering::service(uint32_t now)
 {
     if (_phase == Phase::IDLE_UNCAL) {
+        // An alarm-clear write from poll_triggers() sets _awaiting_echo;
+        // consume its echo (or time it out) so bus_idle_poll() cannot wedge.
+        if (_got_echo) {
+            _got_echo = false;
+            _got_exception = false;
+            _awaiting_echo = false;
+            _init_attempts = 0;
+        } else if (_got_exception) {
+            _got_exception = false;
+            _awaiting_echo = false;
+            _init_attempts = 0;
+        } else if (_awaiting_echo && (now - _last_send_ms) >= ECHO_TIMEOUT_MS) {
+            _awaiting_echo = false;
+            _init_attempts = 0;
+        }
         bus_idle_poll(now);
         return;
     }
