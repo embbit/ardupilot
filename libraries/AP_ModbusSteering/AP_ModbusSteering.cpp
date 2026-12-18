@@ -8,7 +8,7 @@
 extern const AP_HAL::HAL &hal;
 
 namespace {
-constexpr const char *CL57R_FW_TAG = "v14.6-run";
+constexpr const char *CL57R_FW_TAG = "v14.7-run";
 constexpr uint16_t REG_STATUS = 0x0003;
 constexpr uint16_t REG_DI_STATUS = 0x0005;
 constexpr uint16_t REG_DI_ACTIVE = 0x0010;
@@ -48,7 +48,7 @@ constexpr uint16_t DI_LIMIT_MASK = (DI_X1 | DI_X2);
 constexpr uint16_t SUBDIVISION_PPR = 4000;
 constexpr uint16_t ACCEL_MS_DEFAULT = 1000;
 constexpr int32_t TRACK_ERR_DEFAULT = 4000;
-constexpr uint32_t SEND_INTERVAL_MS = 50;
+constexpr uint32_t SEND_INTERVAL_MS = 15;
 constexpr uint32_t READ_TIMEOUT_MS = 150;
 constexpr uint32_t ECHO_TIMEOUT_MS = 300;
 constexpr uint8_t INIT_MAX_ATTEMPTS = 8;
@@ -66,6 +66,9 @@ constexpr uint32_t LINK_LOST_CONFIRM_MS = 500;
 constexpr uint32_t LINK_WARN_INTERVAL_MS = 2000;
 constexpr int32_t MID_JUMP_PULSES = 30000;   // ignore encoder jumps (drive zeroing)
 constexpr int32_t ENCODER_ZERO_WINDOW = 5000;
+constexpr int32_t ENCODER_RESET_REVERSAL_PULSES = 300;
+constexpr uint32_t ENCODER_RESET_GRACE_MS = 50;
+constexpr int32_t ENCODER_RESET_SLACK_PULSES = 500;
 constexpr uint32_t FOLLOW_REASSERT_MS = 2500;
 constexpr int32_t FOLLOW_MIN_MOVE_PULSES = 200;
 constexpr int16_t FOLLOW_MIN_RPM = 60;
@@ -438,6 +441,9 @@ void AP_ModbusSteering::send_read(uint16_t reg, uint16_t count, RxExpect expect)
     _rx_expect = expect;
     _last_send_ms = AP_HAL::millis();
     _last_read_sent_ms = _last_send_ms;
+    if (expect == RxExpect::STATUS) {
+        _status_read_gen = _follow_stop_gen;
+    }
     _awaiting_echo = false;
     _got_echo = false;
 }
@@ -556,8 +562,13 @@ void AP_ModbusSteering::consume_rx()
                     // Second register is the drive error code (0x0004).
                     _err_code = (uint16_t)((_rx_buf[offset + 5] << 8) | _rx_buf[offset + 6]);
                 }
+                if (byte_count >= 6) {
+                    // Third register is the digital input word (0x0005).
+                    _di_word = ((uint16_t)_rx_buf[offset + 7] << 8) | _rx_buf[offset + 8];
+                    _got_di = true;
+                }
                 _got_status = true;
-                if (_follow_stop_wait) {
+                if (_follow_stop_wait && _status_read_gen == _follow_stop_gen) {
                     _follow_stop_status_seen = true;
                 }
             } else if (_rx_expect == RxExpect::DI_INPUT && byte_count >= 2) {
@@ -567,18 +578,40 @@ void AP_ModbusSteering::consume_rx()
                 const uint16_t high_word = (_rx_buf[offset + 3] << 8) | _rx_buf[offset + 4];
                 const uint16_t low_word = (_rx_buf[offset + 5] << 8) | _rx_buf[offset + 6];
                 const int32_t raw = (int32_t)(((uint32_t)high_word << 16) | low_word);
-                const int32_t max_step = MAX((int32_t)2000,
-                                             abs((int32_t)_follow_last_rpm) * CL57R_STEPS_PER_REV / 120);
-                // This drive may zero its position register on speed-mode STOP/START.
-                // Preserve world position, but never apply this during homing.
-                if (in_run() && abs(raw - _encoder_raw) > max_step &&
-                    abs(raw) < ENCODER_ZERO_WINDOW) {
-                    _encoder_offset += _encoder_raw;
-                    GCS_SEND_TEXT(MAV_SEVERITY_INFO,
-                                  "CL57R: encoder zeroed, offset %d", (int)_encoder_offset);
+                if (!in_run()) {
+                    _encoder_raw = raw;
+                    _encoder_raw_ms = AP_HAL::millis();
+                    _actual_pulses = raw + _encoder_offset;
+                } else {
+                    const uint32_t now_ms = AP_HAL::millis();
+                    const uint32_t dt_ms = (now_ms > _encoder_raw_ms) ? (now_ms - _encoder_raw_ms) : 0;
+                    const int32_t max_v = (int32_t)run_speed_rpm() * CL57R_STEPS_PER_REV / 60;
+                    const int32_t max_step = max_v * (int32_t)(dt_ms + ENCODER_RESET_GRACE_MS) / 1000 +
+                                             ENCODER_RESET_SLACK_PULSES;
+                    const int32_t dr = raw - _encoder_raw;
+                    bool zeroed = false;
+                    if (_encoder_valid) {
+                        // The drive zeroes its position register in speed mode.
+                        // A raw jump against the travel direction is a reset,
+                        // not motion; an implausibly large jump to near zero
+                        // covers the case where the raw sign opposes travel.
+                        if (_encoder_dir != 0 &&
+                            dr * (int32_t)_encoder_dir < -ENCODER_RESET_REVERSAL_PULSES) {
+                            zeroed = true;
+                        } else if (abs(dr) > max_step && abs(raw) < ENCODER_ZERO_WINDOW) {
+                            zeroed = true;
+                        }
+                    }
+                    if (zeroed) {
+                        _encoder_offset += _encoder_raw;
+                        GCS_SEND_TEXT(MAV_SEVERITY_INFO,
+                                      "CL57R: encoder zeroed, offset %d", (int)_encoder_offset);
+                    }
+                    _encoder_raw = raw;
+                    _encoder_raw_ms = now_ms;
+                    _encoder_valid = true;
+                    _actual_pulses = raw + _encoder_offset;
                 }
-                _encoder_raw = raw;
-                _actual_pulses = raw + _encoder_offset;
             } else if (_rx_expect == RxExpect::MAX_SPD && byte_count >= 2) {
                 _max_speed_feedback = (int16_t)(((uint16_t)_rx_buf[offset + 3] << 8) | _rx_buf[offset + 4]);
             }
@@ -821,6 +854,7 @@ void AP_ModbusSteering::advance_after_echo()
         break;
     case Phase::MID_HALT:
         _phase = Phase::MID_ZERO;
+        _mid_stop_ms = 0;
         break;
     case Phase::MID_ZERO:
         // Mid zero done; restore armed run speed before declaring ready.
@@ -892,6 +926,9 @@ void AP_ModbusSteering::start_home()
     _leg_dir = 0;
     _encoder_raw = 0;
     _encoder_offset = 0;
+    _encoder_raw_ms = AP_HAL::millis();
+    _encoder_dir = 0;
+    _encoder_valid = false;
     _cal_start_ms = AP_HAL::millis();
     if (alarmed()) {
         // Recover from a latched drive alarm without needing CAL_TRIG=2
@@ -1001,9 +1038,14 @@ void AP_ModbusSteering::finish_cal()
     _actual_pulses = 0;
     _encoder_raw = 0;
     _encoder_offset = 0;
+    _encoder_raw_ms = AP_HAL::millis();
+    _encoder_dir = 0;
+    _encoder_valid = true;
     _follow_moving = false;
     _follow_speed_pending = false;
     _follow_stop_wait = false;
+    _follow_stop_status_seen = false;
+    _follow_stop_resend_ms = AP_HAL::millis();
     _follow_sign = 0;
     _run_link_failsafe = false;
     _run_limit_hold = false;
@@ -1202,13 +1244,18 @@ void AP_ModbusSteering::evaluate_mid_zero(uint32_t now)
             // The shaft is still decelerating from the halt. This unit
             // latches a fault if the AUX pos-zero lands while the running
             // bit is still set, so hold STOP and poll status until it drops.
-            if ((now - _last_send_ms) > 100) {
-                send_u16(REG_MOTION, MOTION_STOP);
+            if (_mid_stop_ms == 0 || (now - _mid_stop_ms) > 100) {
+                // Fire-and-forget: an awaited reassert echo would be taken
+                // by the MID_ZERO echo handler as AUX POS_ZERO completion.
+                _mid_stop_ms = now;
+                send_ff(REG_MOTION, MOTION_STOP);
             }
             bus_idle_poll(now);
             return;
         }
         _mid_zero_sent = true;
+        _got_exception = false;
+        _init_attempts = 0;
         send_u16(REG_AUX_CONTROL, AUX_POS_ZERO);
         return;
     }
@@ -1247,7 +1294,9 @@ void AP_ModbusSteering::bus_idle_poll(uint32_t now)
     // One outstanding read at a time: a late answer to an older poll must
     // not be mistaken for the answer to a newer one.
     if (_rx_expect != RxExpect::NONE) {
-        if ((now - _last_send_ms) < READ_TIMEOUT_MS) {
+        // Use the read timestamp: fire-and-forget writes (STOP retries)
+        // must not keep an unanswered read alive forever.
+        if ((now - _last_read_sent_ms) < READ_TIMEOUT_MS) {
             return;
         }
         _rx_expect = RxExpect::NONE;
@@ -1258,22 +1307,20 @@ void AP_ModbusSteering::bus_idle_poll(uint32_t now)
 
     switch (_run_poll_phase) {
     case 0:
-        send_read(REG_ENCODER_POS, 2, RxExpect::ENCODER);
-        _run_poll_phase = 1;
-        break;
-    case 1:
-        send_read(REG_STATUS, 2, RxExpect::STATUS);
-        _run_poll_phase = 2;
-        break;
     case 2:
-        send_read(REG_DI_STATUS, 1, RxExpect::DI_INPUT);
-        _run_poll_phase = 3;
+    case 4:
+    case 6:
+        send_read(REG_ENCODER_POS, 2, RxExpect::ENCODER);
+        break;
+    case 7:
+        send_read(REG_MAX_SPD, 1, RxExpect::MAX_SPD);
         break;
     default:
-        send_read(REG_MAX_SPD, 1, RxExpect::MAX_SPD);
-        _run_poll_phase = 0;
+        // Status(0x0003), error(0x0004) and DI(0x0005) in one read.
+        send_read(REG_STATUS, 3, RxExpect::STATUS);
         break;
     }
+    _run_poll_phase = (uint8_t)((_run_poll_phase + 1) & 7U);
 }
 
 void AP_ModbusSteering::handle_run_link_failsafe(uint32_t now)
@@ -1333,6 +1380,9 @@ void AP_ModbusSteering::handle_run_link_failsafe(uint32_t now)
 
 void AP_ModbusSteering::stop_follow_leg(uint32_t now)
 {
+    _awaiting_echo = false;
+    _got_echo = false;
+    _got_exception = false;
     send_ff(REG_MOTION, MOTION_STOP);
     _follow_moving = false;
     _follow_speed_pending = false;
@@ -1342,6 +1392,8 @@ void AP_ModbusSteering::stop_follow_leg(uint32_t now)
     _follow_stop_status_seen = false;
     _follow_stop_timeout_reported = false;
     _follow_stop_ms = now;
+    _follow_stop_resend_ms = now;
+    _follow_stop_gen++;
 }
 
 void AP_ModbusSteering::handle_run(uint32_t now, float steering_out)
@@ -1363,14 +1415,15 @@ void AP_ModbusSteering::handle_run(uint32_t now, float steering_out)
             _follow_sign = 0;
         }
         _follow_stop_wait = false;
+        _awaiting_echo = false;
+        _got_echo = false;
         bus_idle_poll(now);
         return;
     }
 
     if (_phase == Phase::RUN_STOP) {
         // Write sequence driven by the echo path in service(). Do not poll
-        // here: a read would win the 50 ms send slot every tick and starve
-        // the pending write forever.
+        // here: a read would win the send slot and starve the pending write.
         return;
     }
 
@@ -1380,7 +1433,14 @@ void AP_ModbusSteering::handle_run(uint32_t now, float steering_out)
             bus_idle_poll(now);
             return;
         }
-        const uint32_t stop_timeout = (uint32_t)constrain_int16(acc_ms.get(), 100, 2000) + 3000U;
+        const uint32_t decel_ms = (uint32_t)constrain_int16(acc_ms.get(), 100, 2000);
+        if (_follow_stop_status_seen && (_status_word & STATUS_RUNNING) != 0 &&
+            (now - _follow_stop_ms) > (decel_ms + 300U) &&
+            (now - _follow_stop_resend_ms) > 100U) {
+            send_ff(REG_MOTION, MOTION_STOP);
+            _follow_stop_resend_ms = now;
+        }
+        const uint32_t stop_timeout = decel_ms + 3000U;
         if (!_follow_stop_timeout_reported && now - _follow_stop_ms > stop_timeout) {
             _follow_stop_timeout_reported = true;
             send_ff(REG_MOTION, MOTION_STOP);
@@ -1527,6 +1587,7 @@ void AP_ModbusSteering::handle_run(uint32_t now, float steering_out)
     }
     _follow_last_rpm = (int16_t)(rpm * want_sign);
     _follow_sign = want_sign;
+    _encoder_dir = want_sign;
     _follow_progress_ms = now;
     _follow_last_enc = _actual_pulses;
     _follow_speed_pending = true;
@@ -1579,8 +1640,44 @@ void AP_ModbusSteering::service(uint32_t now)
         // Halt first, then AUX pos-zero only once the running bit drops;
         // unlike the echo-driven phases this one waits on the status poll.
         if (_got_echo) {
-            advance_after_echo();
+            _got_echo = false;
+            _got_exception = false;
+            _awaiting_echo = false;
+            if (_mid_zero_sent) {
+                advance_after_echo();
+            } else {
+                // Ignore any stray echo received before AUX POS_ZERO.
+                _init_attempts = 0;
+            }
             return;
+        }
+        if (_got_exception) {
+            _got_exception = false;
+            _awaiting_echo = false;
+            if (_mid_zero_sent) {
+                _init_attempts++;
+                if (_init_attempts >= INIT_MAX_ATTEMPTS) {
+                    abort_home("mid zero rejected", true);
+                    return;
+                }
+                send_u16(REG_AUX_CONTROL, AUX_POS_ZERO);
+            }
+            return;
+        }
+        if (_awaiting_echo) {
+            if ((now - _last_send_ms) < ECHO_TIMEOUT_MS) {
+                return;
+            }
+            _awaiting_echo = false;
+            if (_mid_zero_sent) {
+                _init_attempts++;
+                if (_init_attempts >= INIT_MAX_ATTEMPTS) {
+                    abort_home("mid zero timeout", true);
+                    return;
+                }
+                send_u16(REG_AUX_CONTROL, AUX_POS_ZERO);
+                return;
+            }
         }
         evaluate_mid_zero(now);
         return;

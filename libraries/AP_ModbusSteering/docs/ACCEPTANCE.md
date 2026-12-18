@@ -3,7 +3,7 @@
 ## Firmware
 
 - Build: `./waf rover` (board DAKEFPVH743 or SITL)
-- Tag in GCS: `CL57R: using SERIALn v14.6-run`
+- Tag in GCS: `CL57R: using SERIALn v14.7-run`
 
 ## Bring-up sequence
 

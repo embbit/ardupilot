@@ -197,6 +197,9 @@ private:
     int32_t _actual_pulses = 0;
     int32_t _encoder_raw = 0;
     int32_t _encoder_offset = 0;
+    uint32_t _encoder_raw_ms = 0;
+    int8_t _encoder_dir = 0;     // last commanded run direction
+    bool _encoder_valid = false;
     int32_t _last_progress_enc = 0;
     int32_t _leg_peak_travel = 0;
     int32_t _measured_half_travel = 0;
@@ -227,6 +230,10 @@ private:
     bool _follow_stop_status_seen = false;
     bool _follow_stop_timeout_reported = false;
     uint32_t _follow_stop_ms = 0;
+    uint32_t _follow_stop_resend_ms = 0;
+    uint32_t _mid_stop_ms = 0;
+    uint32_t _follow_stop_gen = 0;
+    uint32_t _status_read_gen = 0;
     int8_t _follow_sign = 0;
     int16_t _follow_last_rpm = 0;
     uint32_t _follow_progress_ms = 0;

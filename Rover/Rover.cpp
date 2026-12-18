@@ -129,7 +129,7 @@ const AP_Scheduler::Task Rover::scheduler_tasks[] = {
     SCHED_TASK_CLASS(AP_Button,           &rover.button,           update,          5,  200, 117),
 #endif
     SCHED_TASK(fardriver_throttle_update,20,    100,   120),
-    SCHED_TASK(modbus_steering_update,20,    100,   121),
+    SCHED_TASK(modbus_steering_update,50,    200,   121),
 
     SCHED_TASK(crash_check,            10,    200, 123),
     SCHED_TASK(cruise_learn_update,    50,    200, 126),
