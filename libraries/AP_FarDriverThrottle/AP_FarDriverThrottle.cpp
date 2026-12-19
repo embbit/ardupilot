@@ -1,5 +1,6 @@
 #include "AP_FarDriverThrottle.h"
 #include <GCS_MAVLink/GCS.h>
+#include <cmath>
 
 extern const AP_HAL::HAL& hal;
 
@@ -21,8 +22,8 @@ namespace {
     constexpr uint32_t REVERSE_GEAR_DELAY_MS = 1000;
 
     // Масштабирование и физика управления
-    constexpr float THROTTLE_PERCENT_SCALE = 100.0f;
-    constexpr float MAX_POWER_PERCENT = 100.0f;
+    // throttle_out приходит в процентах -100..100 (как AP_MotorsUGV::get_throttle())
+    constexpr uint8_t MAX_POWER_PERCENT = 100;
     
     // Шаги изменения мощности (Slew Rate)
     constexpr uint8_t POWER_RAMP_UP_STEP = 1;
@@ -107,12 +108,15 @@ void AP_FarDriverThrottle::update(float throttle_out) {
     uint8_t target_power = 0;
     uint8_t target_dir = DIRECTION_FORWARD;
 
-    if (throttle_out < 0.0f) {
-        target_dir = DIRECTION_REVERSE; 
-        target_power = (uint8_t)(-throttle_out * THROTTLE_PERCENT_SCALE);
-    } else {
-        target_dir = DIRECTION_FORWARD; 
-        target_power = (uint8_t)(throttle_out * THROTTLE_PERCENT_SCALE);
+    if (!isnan(throttle_out)) {
+        throttle_out = constrain_float(throttle_out, -MAX_POWER_PERCENT, MAX_POWER_PERCENT);
+        if (throttle_out < 0.0f) {
+            target_dir = DIRECTION_REVERSE;
+            target_power = (uint8_t)lroundf(-throttle_out);
+        } else {
+            target_dir = DIRECTION_FORWARD;
+            target_power = (uint8_t)lroundf(throttle_out);
+        }
     }
     
     if (target_power > MAX_POWER_PERCENT) {

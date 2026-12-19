@@ -560,7 +560,7 @@ bool Rover::get_wp_crosstrack_error_m(float &xtrack_error) const
 // 1. Выделенная задача для управления газом (FarDriver)
 void Rover::fardriver_throttle_update() 
 {
-    // Передаем чистый float от -1.0f до 1.0f
+    // Передаем float в процентах от -100.0f до 100.0f (как AP_MotorsUGV::get_throttle())
     float current_throttle = g2.motors.get_throttle();
     fardriver_throttle.update(current_throttle);
 }
