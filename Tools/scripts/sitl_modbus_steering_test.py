@@ -652,6 +652,173 @@ def run_steering_failsafe():
             pass
 
 
+def run_throttle_failsafe():
+    """FarDriver throttle: percent scaling and telemetry link watchdog/disarm."""
+    wipe_sitl_eeprom()
+    defaults = os.path.join(ROOT, "build", "sitl_throttle_defaults.parm")
+    with open(os.path.join(ROOT, "ports.parm"), encoding="utf-8") as src:
+        port_lines = src.readlines()
+    os.makedirs(os.path.dirname(defaults), exist_ok=True)
+    with open(defaults, "w", encoding="utf-8") as dst:
+        for line in port_lines:
+            dst.write("SERIAL5_PROTOCOL -1\n" if line.startswith("SERIAL5_PROTOCOL") else line)
+        dst.write("RC1_MIN 1000\nRC1_MAX 2000\nRC1_TRIM 1500\nRC1_DZ 0\n")
+        dst.write("RC3_MIN 1000\nRC3_MAX 2000\nRC3_TRIM 1500\nRC3_DZ 0\n")
+        dst.write("RCMAP_THROTTLE 3\nRCMAP_ROLL 1\n")
+    sim_lines = []
+    sim_proc = start_process([sys.executable, "-u", os.path.join(ROOT, "outb_throttle_sim.py")])
+    threading.Thread(target=stream_output, args=(sim_proc, "MOTOR", sim_lines), daemon=True).start()
+    time.sleep(0.5)
+    sitl_lines = []
+    rover_proc = start_process([
+        os.path.join(ROOT, "build/sitl/bin/ardurover"),
+        "--model", "rover",
+        "--speedup", "1",
+        "--defaults", defaults,
+        "-I0",
+        "--serial1=none:x",
+        "--serial2=none:x",
+        "--serial3=none:x",
+        "--serial5=none:x",
+        "--serial4=udpclient:127.0.0.1:14554",
+    ])
+    threading.Thread(target=stream_output, args=(rover_proc, "SITL", sitl_lines), daemon=True).start()
+    procs = (rover_proc, sim_proc)
+    try:
+        if not wait_for_tcp_port("127.0.0.1", 5760, timeout_s=30):
+            print("FAIL: SITL did not open TCP port 5760")
+            return 1
+        mavlink = mavutil.mavlink_connection("tcp:127.0.0.1:5760", timeout=1)
+        mavlink.wait_heartbeat(timeout=30)
+        events = []
+        collect_mavlink_events(mavlink, 60, events,
+                               stop_when=lambda t: "ArduPilot Ready" in t)
+        if not any("ArduPilot Ready" in t for t in events):
+            print("FAIL: SITL not ready")
+            return 1
+        set_param(mavlink, "ARMING_SKIPCHK", -1, mavutil.mavlink.MAV_PARAM_TYPE_INT32)
+        # Long watchdog during the ramp checks: a loaded SITL host can stall
+        # the sim for >1.5 s, which is indistinguishable from a dead link.
+        set_param(mavlink, "OB_THR_LINK_TO", 10000, mavutil.mavlink.MAV_PARAM_TYPE_INT16)
+        time.sleep(0.8)
+        mavlink.set_mode_apm("MANUAL")
+        time.sleep(0.3)
+
+        def last_gas():
+            for line in reversed(sim_lines):
+                if "Gas:" not in line:
+                    continue
+                try:
+                    gas = int(line.split("Gas:", 1)[1].split("%")[0].strip())
+                    mode = line.split("Mode:", 1)[1].strip()[0]
+                    return gas, mode
+                except (IndexError, ValueError):
+                    continue
+            return None, None
+
+        def send_rc(pwm):
+            mavlink.mav.rc_channels_override_send(
+                mavlink.target_system, mavlink.target_component,
+                1500, 1500, pwm, 1500, 1500, 1500, 1500, 1500)
+            mavlink.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_GCS,
+                                       mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+
+        def hold_texts(pwm, seconds, collect_all=False):
+            texts = []
+            end = time.time() + seconds
+            while time.time() < end:
+                send_rc(pwm)
+                msg = mavlink.recv_match(type=["STATUSTEXT", "HEARTBEAT"])
+                while msg is not None:
+                    if msg.get_type() == "STATUSTEXT":
+                        texts.append(msg.text)
+                        if collect_all:
+                            events.append(msg.text)
+                    msg = mavlink.recv_match(type=["STATUSTEXT", "HEARTBEAT"])
+                time.sleep(0.1)
+            return texts
+
+        armed = False
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            send_rc(1500)
+            try_arm(mavlink)
+            msg = mavlink.recv_match(type=["HEARTBEAT", "STATUSTEXT"])
+            while msg is not None:
+                if msg.get_type() == "HEARTBEAT" and msg.get_srcSystem() == 1 and (
+                        msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED):
+                    armed = True
+                msg = mavlink.recv_match(type=["HEARTBEAT", "STATUSTEXT"])
+            if armed:
+                break
+            time.sleep(0.2)
+        if not armed:
+            print("FAIL: could not arm for throttle test")
+            return 1
+
+        # Scaling: -100..100 percent must map 1:1 to the power percent byte.
+        hold_texts(1750, 8.0)
+        gas, mode = last_gas()
+        if gas != 50 or mode != "D":
+            print(f"FAIL: +50% stick -> gas={gas} mode={mode}")
+            return 1
+        print("PASS: +50% stick -> 50% forward power")
+
+        hold_texts(1250, 11.0)
+        gas, mode = last_gas()
+        if gas != 50 or mode != "R":
+            print(f"FAIL: -50% stick -> gas={gas} mode={mode}")
+            return 1
+        print("PASS: -50% stick -> 50% reverse power")
+
+        # Watchdog/failsafe: link up then lost while armed -> zero + disarm.
+        set_param(mavlink, "OB_THR_LINK_TO", 500, mavutil.mavlink.MAV_PARAM_TYPE_INT16)
+        time.sleep(0.4)
+        sim_proc.terminate()
+        deadline = time.time() + 8
+        disarmed = False
+        saw_link_lost = False
+        saw_failsafe = False
+        last_rc = 0.0
+        while time.time() < deadline:
+            if time.time() - last_rc >= 0.1:
+                send_rc(1250)
+                last_rc = time.time()
+            msg = mavlink.recv_match(type=["HEARTBEAT", "STATUSTEXT"])
+            while msg is not None:
+                if msg.get_type() == "STATUSTEXT":
+                    if "FarDriver" in msg.text:
+                        print(f"[MAV] {msg.text}")
+                    if "FarDriver: link lost" in msg.text:
+                        saw_link_lost = True
+                    if "FarDriver: throttle failsafe" in msg.text:
+                        saw_failsafe = True
+                elif msg.get_type() == "HEARTBEAT" and msg.get_srcSystem() == 1 and not (
+                        msg.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED):
+                    disarmed = True
+                msg = mavlink.recv_match(type=["HEARTBEAT", "STATUSTEXT"])
+            if disarmed and saw_link_lost and saw_failsafe:
+                break
+            time.sleep(0.1)
+        if not saw_link_lost:
+            print("FAIL: no FarDriver link lost text")
+            return 1
+        if not saw_failsafe:
+            print("FAIL: no FarDriver throttle failsafe text")
+            return 1
+        if not disarmed:
+            print("FAIL: stayed armed on FarDriver link loss")
+            return 1
+        print("PASS: FarDriver link loss zeroes power and disarms while armed")
+        return 0
+    finally:
+        stop_procs(procs)
+        try:
+            os.remove(defaults)
+        except OSError:
+            pass
+
+
 def run_param_trigger():
     wipe_sitl_eeprom()
     sitl_lines = []
@@ -1694,6 +1861,7 @@ def main():
             "link-to-zero",
             "follow-alarm",
             "steering-failsafe",
+            "throttle-failsafe",
             "run-limit",
             "mid-stale",
             "coverage",
@@ -1747,6 +1915,7 @@ def main():
         ("link-to-zero", "=== LINK_TO=0 NO STOP ===", run_link_to_zero),
         ("follow-alarm", "=== FOLLOW ALARM ===", run_follow_alarm),
         ("steering-failsafe", "=== STEERING FAILSAFE DISARM ===", run_steering_failsafe),
+        ("throttle-failsafe", "=== THROTTLE SCALING + FAILSAFE DISARM ===", run_throttle_failsafe),
         ("run-limit", "=== RUN LIMIT BACKSTOP ===", run_limit_hit),
         ("mid-stale", "=== MID ZERO VS STALE STATUS ===", run_mid_stale_status),
     )
