@@ -563,6 +563,23 @@ void Rover::fardriver_throttle_update()
     // Передаем float в процентах от -100.0f до 100.0f (как AP_MotorsUGV::get_throttle())
     float current_throttle = g2.motors.get_throttle();
     fardriver_throttle.update(current_throttle);
+
+    // Throttle failsafe: if the FarDriver telemetry link was up and went
+    // silent while armed, cut propulsion by disarming. Steering keeps working
+    // while disarmed for bench checks.
+    static uint32_t throttle_failsafe_ms;
+    if (arming.is_armed() && fardriver_throttle.enabled() && fardriver_throttle.link_failsafe()) {
+        const uint32_t now_ms = AP_HAL::millis();
+        if (throttle_failsafe_ms == 0) {
+            throttle_failsafe_ms = now_ms;
+        } else if ((now_ms - throttle_failsafe_ms) >= 200U) {
+            throttle_failsafe_ms = 0;
+            GCS_SEND_TEXT(MAV_SEVERITY_CRITICAL, "FarDriver: throttle failsafe, disarming");
+            arming.disarm(AP_Arming::Method::FAILSAFE_ACTION_TERMINATE);
+        }
+    } else {
+        throttle_failsafe_ms = 0;
+    }
 }
 
 void Rover::modbus_steering_update()

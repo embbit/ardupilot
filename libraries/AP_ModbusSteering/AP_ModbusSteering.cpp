@@ -8,7 +8,7 @@
 extern const AP_HAL::HAL &hal;
 
 namespace {
-constexpr const char *CL57R_FW_TAG = "v14.8-run";
+constexpr const char *CL57R_FW_TAG = "v14.9-run";
 constexpr uint16_t REG_STATUS = 0x0003;
 constexpr uint16_t REG_DI_STATUS = 0x0005;
 constexpr uint16_t REG_DI_ACTIVE = 0x0010;

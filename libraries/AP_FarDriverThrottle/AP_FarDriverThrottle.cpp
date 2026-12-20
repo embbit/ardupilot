@@ -20,6 +20,8 @@ namespace {
     // ИСПРАВЛЕНИЕ: Изменено на 500 мс согласно ТЗ вывода телеметрии
     constexpr uint32_t TELEMETRY_TEXT_INTERVAL_MS = 500; 
     constexpr uint32_t REVERSE_GEAR_DELAY_MS = 1000;
+    constexpr uint32_t DEFAULT_LINK_TIMEOUT_MS = 1500;
+    constexpr uint32_t LINK_WARN_INTERVAL_MS = 2000;
 
     // Масштабирование и физика управления
     // throttle_out приходит в процентах -100..100 (как AP_MotorsUGV::get_throttle())
@@ -37,6 +39,14 @@ namespace {
 
 const AP_Param::GroupInfo AP_FarDriverThrottle::var_info[] = {
     AP_GROUPINFO("MAX_RPM", 1, AP_FarDriverThrottle, max_rpm, 3000),
+
+    // @Param: LINK_TO
+    // @DisplayName: FarDriver link timeout
+    // @Description: No valid telemetry frame for this many ms fails link_ok() and triggers the throttle failsafe (immediate zero power; disarms when armed). 0 uses 1500 ms.
+    // @Units: ms
+    // @Range: 0 30000
+    // @User: Standard
+    AP_GROUPINFO("LINK_TO", 2, AP_FarDriverThrottle, link_timeout, 1500),
     AP_GROUPEND
 };
 
@@ -50,6 +60,20 @@ void AP_FarDriverThrottle::init(AP_SerialManager &serial_manager) {
     if (_uart != nullptr) {
         _uart->begin(DEFAULT_BAUDRATE); 
     }
+}
+
+uint32_t AP_FarDriverThrottle::link_timeout_ms() const
+{
+    const int16_t ms = link_timeout.get();
+    return (ms > 0) ? (uint32_t)ms : DEFAULT_LINK_TIMEOUT_MS;
+}
+
+bool AP_FarDriverThrottle::link_ok() const
+{
+    if (_uart == nullptr || _last_rx_ms == 0) {
+        return false;
+    }
+    return (AP_HAL::millis() - _last_rx_ms) <= link_timeout_ms();
 }
 
 void AP_FarDriverThrottle::update(float throttle_out) {
@@ -68,6 +92,7 @@ void AP_FarDriverThrottle::update(float throttle_out) {
     for (uint32_t i = 0; i < available_bytes; i++) {
         const uint8_t b = _uart->read();
         if (fardriver_parse_telemetry(b, &telemetry_data)) {
+            _last_rx_ms = now;
             
             // Отправляем именованные флоаты для графиков в Mission Planner
             gcs().send_named_float("OUTBM_Volt", telemetry_data.voltage);
@@ -96,6 +121,32 @@ void AP_FarDriverThrottle::update(float throttle_out) {
         }
     }
 
+    // Watchdog: only a valid telemetry frame proves the link. Trigger the
+    // failsafe only after a link that was up goes silent, so a vehicle without
+    // a configured/powered drive does not trip it spuriously.
+    if (_last_rx_ms != 0) {
+        const uint32_t silent_ms = now - _last_rx_ms;
+        if (silent_ms > link_timeout_ms()) {
+            if (!_link_failsafe) {
+                _link_failsafe = true;
+                _last_link_warn_ms = now;
+                gcs().send_text(MAV_SEVERITY_CRITICAL,
+                                "FarDriver: link lost, STOP (silent %ums)",
+                                (unsigned)silent_ms);
+            } else if (_last_link_warn_ms == 0 ||
+                       (now - _last_link_warn_ms) >= LINK_WARN_INTERVAL_MS) {
+                _last_link_warn_ms = now;
+                gcs().send_text(MAV_SEVERITY_CRITICAL,
+                                "FarDriver: link still down (silent %ums)",
+                                (unsigned)silent_ms);
+            }
+        } else if (_link_failsafe) {
+            _link_failsafe = false;
+            _last_link_warn_ms = 0;
+            gcs().send_text(MAV_SEVERITY_NOTICE, "FarDriver: link restored");
+        }
+    }
+
     // Логика отправки команд управления на FarDriver (раз в SEND_INTERVAL_MS)
     if (now - _last_send_ms < SEND_INTERVAL_MS) {
         return;
@@ -108,7 +159,7 @@ void AP_FarDriverThrottle::update(float throttle_out) {
     uint8_t target_power = 0;
     uint8_t target_dir = DIRECTION_FORWARD;
 
-    if (!isnan(throttle_out)) {
+    if (!_link_failsafe && !isnan(throttle_out)) {
         throttle_out = constrain_float(throttle_out, -MAX_POWER_PERCENT, MAX_POWER_PERCENT);
         if (throttle_out < 0.0f) {
             target_dir = DIRECTION_REVERSE;
@@ -127,8 +178,13 @@ void AP_FarDriverThrottle::update(float throttle_out) {
     static uint8_t CurrentDir = DIRECTION_FORWARD;
     static uint32_t ReverseDelayTimer = 0;
 
-    // Безопасный переход на реверс (сброс газа в 0 -> задержка -> переключение)
-    if (CurrentDir != target_dir) {
+    if (_link_failsafe) {
+        // Failsafe: drop power immediately, bypassing slew/direction delays
+        CurrentPower = 0;
+        CurrentDir = DIRECTION_FORWARD;
+        ReverseDelayTimer = 0;
+    } else if (CurrentDir != target_dir) {
+        // Безопасный переход на реверс (сброс газа в 0 -> задержка -> переключение)
         if (CurrentPower > 0) {
             CurrentPower = (CurrentPower > POWER_REVERSE_BRAKE_STEP) ? (CurrentPower - POWER_REVERSE_BRAKE_STEP) : 0;
         } else {

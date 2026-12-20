@@ -14,14 +14,24 @@ class AP_FarDriverThrottle
         void init(AP_SerialManager &serial_manager);
         void update(float throttle_out);
 
+        bool enabled() const { return _uart != nullptr; }
+        bool link_ok() const;
+        bool link_failsafe() const { return _link_failsafe; }
+
         static const struct AP_Param::GroupInfo var_info[];
 
     private:
+        uint32_t link_timeout_ms() const;
+
         AP_HAL::UARTDriver* _uart = nullptr;
         uint32_t _last_send_ms = 0;
         const uint32_t SEND_INTERVAL_MS = 100; 
+        uint32_t _last_rx_ms = 0;
+        uint32_t _last_link_warn_ms = 0;
+        bool _link_failsafe = false;
 
         AP_Int16 max_rpm;
+        AP_Int16 link_timeout;
 };
 
 #endif
