@@ -1129,7 +1129,7 @@ def connect_ready():
     return mavlink, events
 
 
-def set_cal_defaults(mavlink, cal_mode=1, cal_mth=17, crawl_spd=200, home_spd=500):
+def set_cal_defaults(mavlink, cal_mth=17, crawl_spd=200, home_spd=500):
     int8 = mavutil.mavlink.MAV_PARAM_TYPE_INT8
     int16 = mavutil.mavlink.MAV_PARAM_TYPE_INT16
     set_param(mavlink, "OB_STR_CAL_TRIG", 0, int8)
@@ -1138,7 +1138,6 @@ def set_cal_defaults(mavlink, cal_mode=1, cal_mth=17, crawl_spd=200, home_spd=50
     set_param(mavlink, "OB_STR_HOME_SPD", home_spd, int16)
     set_param(mavlink, "OB_STR_CRAWL_SPD", crawl_spd, int16)
     set_param(mavlink, "OB_STR_MAX_SPD", 1300, int16)
-    set_param(mavlink, "OB_STR_CAL_MODE", cal_mode, int8)
     set_param(mavlink, "OB_STR_CAL_MTH", cal_mth, int8)
     set_param(mavlink, "OB_STR_LINK_TO", 1500, int16)
     time.sleep(0.4)
@@ -1163,8 +1162,8 @@ def wait_mid_travel(mavlink, events, timeout_s=90):
     return False
 
 
-def calibrate_via_param(mavlink, events, cal_mode=1, cal_mth=17):
-    set_cal_defaults(mavlink, cal_mode=cal_mode, cal_mth=cal_mth)
+def calibrate_via_param(mavlink, events, cal_mth=17):
+    set_cal_defaults(mavlink, cal_mth=cal_mth)
     set_param(mavlink, "OB_STR_CAL_TRIG", 1, mavutil.mavlink.MAV_PARAM_TYPE_INT8)
     if not wait_calibrated(mavlink, events, timeout_s=55):
         print("FAIL: calibration did not finish")
@@ -1334,12 +1333,6 @@ def run_arming_gates():
             pass
 
 
-def run_cal_mode0():
-    """v14+: CAL_MODE is reserved; dual-limit is the only path."""
-    print("PASS: CAL_MODE=0 skipped (dual-limit only in v14+)")
-    return 0
-
-
 def run_cal_mth18():
     """Dual-limit with first method M18 (two native MOTION_HOME legs)."""
     procs, _sitl, sim_lines = start_rover_and_sim()
@@ -1348,7 +1341,7 @@ def run_cal_mth18():
         if mavlink is None:
             return 1
         set_param(mavlink, "ARMING_SKIPCHK", -1, mavutil.mavlink.MAV_PARAM_TYPE_INT32)
-        if not calibrate_via_param(mavlink, events, cal_mode=1, cal_mth=18):
+        if not calibrate_via_param(mavlink, events, cal_mth=18):
             return 1
         joined = "\n".join(events)
         if not any("calibrated at mid" in t for t in events):
@@ -1851,7 +1844,6 @@ def main():
             "rc-buttons",
             "param-trigger",
             "arming-gates",
-            "cal-mode0",
             "cal-mth18",
             "cal-rx-abort",
             "cal-timeout",
@@ -1905,7 +1897,6 @@ def main():
     coverage_tests = (
         ("link-loss-cal", "=== POST-CAL LINK FAILSAFE ===", run_link_loss_after_cal),
         ("arming-gates", "=== ARMING GATES ===", run_arming_gates),
-        ("cal-mode0", "=== CAL_MODE=0 SINGLE-LIMIT ===", run_cal_mode0),
         ("cal-mth18", "=== CAL_MTH=18 DUAL-LIMIT ===", run_cal_mth18),
         ("cal-rx-abort", "=== CAL RX ABORT ===", run_cal_rx_abort),
         ("cal-timeout", "=== CAL_TO HOME TIMEOUT ===", run_cal_timeout),

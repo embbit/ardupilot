@@ -245,12 +245,10 @@ private:
     uint8_t _rx_len = 0;
 
     AP_Int8  slave_id;
-    AP_Int16 reg_address;
     AP_Int32 max_steps;
     AP_Int16 start_speed;
     AP_Int16 max_speed;
     AP_Int32 pos_db;
-    AP_Int32 ret_slew;
     AP_Int8  out_rev;
     AP_Int16 ratio;
     AP_Int8  rst_ch;
@@ -258,7 +256,6 @@ private:
     AP_Int8  cal_mth;
     AP_Int16 home_speed;
     AP_Int8  cal_trig;
-    AP_Int8  cal_mode;
     AP_Int16 crawl_speed;
     AP_Int16 link_timeout;
     AP_Int16 cal_timeout_s;

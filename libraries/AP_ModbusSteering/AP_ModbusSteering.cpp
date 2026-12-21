@@ -84,12 +84,7 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @User: Standard
     AP_GROUPINFO("SLAVE_ID", 1, AP_ModbusSteering, slave_id, 1),
 
-    // @Param: REG_ADDR
-    // @DisplayName: Base Register Address
-    // @Description: Position register 0x0034 as decimal (52)
-    // @User: Advanced
-    AP_GROUPINFO("REG_ADDR", 2, AP_ModbusSteering, reg_address, 52),
-
+    // 2 was REG_ADDR (position register is fixed) and should not be re-used
     // @Param: OUT_REV
     // @DisplayName: Rudder Lock-to-Lock Turns
     // @Description: Output-shaft turns lock-to-lock. If >0, travel sanity uses OUT_REV*RATIO*4000.
@@ -133,12 +128,7 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @User: Standard
     AP_GROUPINFO("POS_DB", 6, AP_ModbusSteering, pos_db, 500),
 
-    // @Param: RET_SLEW
-    // @DisplayName: Return slew (unused)
-    // @Description: Unused. Kept so existing parameter storage indices stay valid.
-    // @User: Advanced
-    AP_GROUPINFO("RET_SLEW", 7, AP_ModbusSteering, ret_slew, 0),
-
+    // 7 was RET_SLEW (unused) and should not be re-used
     // @Param: RST_CH
     // @DisplayName: Alarm reset RC channel
     // @Description: RC channel that clears the CL57R alarm on a rising edge (PWM above 1800). 0 disables.
@@ -153,13 +143,7 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @User: Standard
     AP_GROUPINFO("CAL_CH", 11, AP_ModbusSteering, cal_ch, 0),
 
-    // @Param: CAL_MODE
-    // @DisplayName: Calibration mode
-    // @Description: Reserved. Dual-limit native MOTION_HOME is the only path in v14+.
-    // @Values: 0:Unused,1:DualLimit
-    // @User: Standard
-    AP_GROUPINFO("CAL_MODE", 15, AP_ModbusSteering, cal_mode, 1),
-
+    // 15 was CAL_MODE (dual-limit is the only path) and should not be re-used
     // @Param: CAL_MTH
     // @DisplayName: First limit method
     // @Description: CL57R home method for the first leg (reg 0x0040). 17 = X2 N-OT, 18 = X1 P-OT.
