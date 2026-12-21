@@ -57,7 +57,6 @@ class AP_FarDriverThrottle
         bool _link_failsafe = false;
         bool _rev_wait_warned = false;
 
-        AP_Int16 max_rpm;
         AP_Int16 link_timeout;
 };
 

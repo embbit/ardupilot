@@ -69,12 +69,7 @@ namespace {
 }
 
 const AP_Param::GroupInfo AP_FarDriverThrottle::var_info[] = {
-    // @Param: MAX_RPM
-    // @DisplayName: FarDriver max RPM
-    // @Description: Reserved; not used by the driver (motor speed limit is configured in the drive).
-    // @Units: RPM
-    // @User: Advanced
-    AP_GROUPINFO("MAX_RPM", 1, AP_FarDriverThrottle, max_rpm, 3000),
+    // 1 was MAX_RPM (unused) and should not be re-used
 
     // @Param: LINK_TO
     // @DisplayName: FarDriver link timeout
