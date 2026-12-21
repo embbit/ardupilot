@@ -29,6 +29,9 @@ namespace {
 
     // Масштабирование и физика управления
     // throttle_out приходит в процентах -100..100 (как AP_MotorsUGV::get_throttle())
+    // Порог трогания FarDriver: ниже 15 % мотор не вращается,
+    // поэтому рабочий диапазон стика ремапится в [MIN_MOVE_POWER_PERCENT .. MAX_POWER_PERCENT]
+    constexpr uint8_t MIN_MOVE_POWER_PERCENT = 15;
     constexpr uint8_t MAX_POWER_PERCENT = 100;
     
     // Шаги изменения мощности (Slew Rate)
@@ -179,12 +182,13 @@ void AP_FarDriverThrottle::update(float throttle_out) {
 
     if (!_link_failsafe && !isnan(throttle_out)) {
         throttle_out = constrain_float(throttle_out, -MAX_POWER_PERCENT, MAX_POWER_PERCENT);
-        if (throttle_out < 0.0f) {
-            target_dir = DIRECTION_REVERSE;
-            target_power = (uint8_t)lroundf(-throttle_out);
-        } else {
-            target_dir = DIRECTION_FORWARD;
-            target_power = (uint8_t)lroundf(throttle_out);
+        const float throttle_mag = fabsf(throttle_out);
+        if (throttle_mag > 0.0f) {
+            // Ремап стика: 1..100 % -> [MIN_MOVE_POWER_PERCENT..MAX_POWER_PERCENT]
+            const float mapped = MIN_MOVE_POWER_PERCENT +
+                (MAX_POWER_PERCENT - MIN_MOVE_POWER_PERCENT) * (throttle_mag / (float)MAX_POWER_PERCENT);
+            target_power = (uint8_t)constrain_float(mapped, MIN_MOVE_POWER_PERCENT, MAX_POWER_PERCENT);
+            target_dir = (throttle_out < 0.0f) ? DIRECTION_REVERSE : DIRECTION_FORWARD;
         }
     }
     
@@ -229,7 +233,15 @@ void AP_FarDriverThrottle::update(float throttle_out) {
         ReverseDelayTimer = 0;
         _rev_wait_warned = false;
         if (CurrentPower < target_power) {
-            CurrentPower += POWER_RAMP_UP_STEP;
+            if (CurrentPower < MIN_MOVE_POWER_PERCENT && target_power >= MIN_MOVE_POWER_PERCENT) {
+                // Мёртвую зону (до порога трогания) проскакиваем за один тик
+                CurrentPower = MIN_MOVE_POWER_PERCENT;
+            } else {
+                CurrentPower += POWER_RAMP_UP_STEP;
+                if (CurrentPower > target_power) {
+                    CurrentPower = target_power;
+                }
+            }
         } else if (CurrentPower > target_power) {
             CurrentPower = (CurrentPower > POWER_RAMP_DOWN_STEP) ? (CurrentPower - POWER_RAMP_DOWN_STEP) : 0;
         }
