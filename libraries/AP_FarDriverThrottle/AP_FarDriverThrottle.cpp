@@ -221,7 +221,7 @@ void AP_FarDriverThrottle::update(float throttle_out) {
                 } else if (!_rev_wait_warned) {
                     _rev_wait_warned = true;
                     gcs().send_text(MAV_SEVERITY_INFO,
-                                    "FarDriver: reverse wait, rpm=%u", (unsigned)_last_rpm);
+                                    "FarDriver: dir change wait, rpm=%u", (unsigned)_last_rpm);
                 }
             }
         }
