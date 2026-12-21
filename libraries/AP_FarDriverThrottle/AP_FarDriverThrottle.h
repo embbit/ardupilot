@@ -32,7 +32,9 @@ class AP_FarDriverThrottle
         uint32_t _last_telem_float_ms = 0;
         uint32_t _rx_bytes = 0;
         uint32_t _rx_frames = 0;
+        uint16_t _last_rpm = 0;
         bool _link_failsafe = false;
+        bool _rev_wait_warned = false;
 
         AP_Int16 max_rpm;
         AP_Int16 link_timeout;

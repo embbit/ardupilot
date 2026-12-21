@@ -22,6 +22,8 @@ namespace {
     constexpr uint32_t TELEMETRY_FLOAT_INTERVAL_MS = 250;
     constexpr uint32_t DIAG_INTERVAL_MS = 200;
     constexpr uint32_t REVERSE_GEAR_DELAY_MS = 1000;
+    constexpr uint32_t REVERSE_STOP_FRESH_MS = 500;
+    constexpr uint16_t REVERSE_STOP_RPM = 20;
     constexpr uint32_t DEFAULT_LINK_TIMEOUT_MS = 1500;
     constexpr uint32_t LINK_WARN_INTERVAL_MS = 2000;
 
@@ -104,6 +106,7 @@ void AP_FarDriverThrottle::update(float throttle_out) {
         const uint8_t b = _uart->read();
         if (fardriver_parse_telemetry(b, &telemetry_data)) {
             _last_rx_ms = now;
+            _last_rpm = telemetry_data.rpm;
             _rx_frames++;
             
             // Отправляем именованные флоаты для графиков в Mission Planner
@@ -198,6 +201,7 @@ void AP_FarDriverThrottle::update(float throttle_out) {
         CurrentPower = 0;
         CurrentDir = DIRECTION_FORWARD;
         ReverseDelayTimer = 0;
+        _rev_wait_warned = false;
     } else if (CurrentDir != target_dir) {
         // Безопасный переход на реверс (сброс газа в 0 -> задержка -> переключение)
         if (CurrentPower > 0) {
@@ -205,14 +209,25 @@ void AP_FarDriverThrottle::update(float throttle_out) {
         } else {
             if (ReverseDelayTimer == 0) {
                 ReverseDelayTimer = now;
+                _rev_wait_warned = false;
             }
-            if (now - ReverseDelayTimer >= REVERSE_GEAR_DELAY_MS) {
-                CurrentDir = target_dir;
-                ReverseDelayTimer = 0;
+            const bool telemetry_fresh = (_last_rx_ms != 0) &&
+                                         ((now - _last_rx_ms) <= REVERSE_STOP_FRESH_MS);
+            const bool motor_stopped = telemetry_fresh && (_last_rpm <= REVERSE_STOP_RPM);
+            if ((now - ReverseDelayTimer) >= REVERSE_GEAR_DELAY_MS) {
+                if (motor_stopped) {
+                    CurrentDir = target_dir;
+                    ReverseDelayTimer = 0;
+                } else if (!_rev_wait_warned) {
+                    _rev_wait_warned = true;
+                    gcs().send_text(MAV_SEVERITY_INFO,
+                                    "FarDriver: reverse wait, rpm=%u", (unsigned)_last_rpm);
+                }
             }
         }
     } else {
         ReverseDelayTimer = 0;
+        _rev_wait_warned = false;
         if (CurrentPower < target_power) {
             CurrentPower += POWER_RAMP_UP_STEP;
         } else if (CurrentPower > target_power) {
