@@ -69,15 +69,13 @@ namespace {
 }
 
 const AP_Param::GroupInfo AP_FarDriverThrottle::var_info[] = {
-    // 1 was MAX_RPM (unused) and should not be re-used
-
     // @Param: LINK_TO
     // @DisplayName: FarDriver link timeout
     // @Description: No valid telemetry frame for this many ms fails link_ok() and triggers the throttle failsafe (immediate zero power; disarms when armed). 0 uses 1500 ms.
     // @Units: ms
     // @Range: 0 30000
     // @User: Standard
-    AP_GROUPINFO("LINK_TO", 2, AP_FarDriverThrottle, link_timeout, 1500),
+    AP_GROUPINFO("LINK_TO", 1, AP_FarDriverThrottle, link_timeout, 1500),
     AP_GROUPEND
 };
 
