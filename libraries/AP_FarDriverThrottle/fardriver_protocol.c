@@ -88,8 +88,10 @@ bool fardriver_parse_telemetry(uint8_t byte, FardriverTelemetry *out_telemetry)
                     
                     out_telemetry->temperature_mot = rx_buffer[8];
                     out_telemetry->temperature_ecu = rx_buffer[9];
-                    out_telemetry->charge_state    = rx_buffer[11];
+                    // ТЗ АНК: байт 11 не определён, заряд АКБ % в байте 12
+                    out_telemetry->charge_state    = rx_buffer[12];
 
+                    // Байты 16-17: ток линии (макс), 18-19: фазный ток (макс), 1/4 А
                     uint16_t raw_line_curr = (rx_buffer[16] << 8) | rx_buffer[17];
                     out_telemetry->line_current = (float)raw_line_curr / 4.0f;
 

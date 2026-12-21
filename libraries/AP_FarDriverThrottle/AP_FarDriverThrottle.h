@@ -28,6 +28,9 @@ class AP_FarDriverThrottle
         const uint32_t SEND_INTERVAL_MS = 100; 
         uint32_t _last_rx_ms = 0;
         uint32_t _last_link_warn_ms = 0;
+        uint32_t _last_diag_ms = 0;
+        uint32_t _rx_bytes = 0;
+        uint32_t _rx_frames = 0;
         bool _link_failsafe = false;
 
         AP_Int16 max_rpm;

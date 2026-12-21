@@ -57,9 +57,17 @@ AP_FarDriverThrottle::AP_FarDriverThrottle() {
 
 void AP_FarDriverThrottle::init(AP_SerialManager &serial_manager) {
     _uart = serial_manager.find_serial(SERIAL_PROTO_FARDRIVER, 0);
-    if (_uart != nullptr) {
-        _uart->begin(DEFAULT_BAUDRATE); 
+    if (_uart == nullptr) {
+        return;
     }
+    uint32_t baud = serial_manager.find_baudrate(SERIAL_PROTO_FARDRIVER, 0);
+    if (baud == 0) {
+        baud = DEFAULT_BAUDRATE;
+    }
+    _uart->begin(baud);
+    const int8_t port = serial_manager.find_portnum(SERIAL_PROTO_FARDRIVER, 0);
+    gcs().send_text(MAV_SEVERITY_INFO, "FarDriver: using SERIAL%d @%u",
+                    (int)port, (unsigned)baud);
 }
 
 uint32_t AP_FarDriverThrottle::link_timeout_ms() const
@@ -88,11 +96,13 @@ void AP_FarDriverThrottle::update(float throttle_out) {
     if (available_bytes > MAX_RX_BYTES_PER_LOOP) {
         available_bytes = MAX_RX_BYTES_PER_LOOP;
     }
+    _rx_bytes += available_bytes;
     
     for (uint32_t i = 0; i < available_bytes; i++) {
         const uint8_t b = _uart->read();
         if (fardriver_parse_telemetry(b, &telemetry_data)) {
             _last_rx_ms = now;
+            _rx_frames++;
             
             // Отправляем именованные флоаты для графиков в Mission Planner
             gcs().send_named_float("OUTBM_Volt", telemetry_data.voltage);
@@ -119,6 +129,13 @@ void AP_FarDriverThrottle::update(float throttle_out) {
                                 telemetry_data.charge_state);
             }
         }
+    }
+
+    // Diagnostics: raw RX activity so wiring/framing issues are visible
+    if (now - _last_diag_ms >= 1000U) {
+        _last_diag_ms = now;
+        gcs().send_named_float("FD_RxBytes", (float)_rx_bytes);
+        gcs().send_named_float("FD_RxFrame", (float)_rx_frames);
     }
 
     // Watchdog: only a valid telemetry frame proves the link. Trigger the
