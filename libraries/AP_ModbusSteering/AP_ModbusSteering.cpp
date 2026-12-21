@@ -46,7 +46,7 @@ constexpr uint16_t DI_X1 = (1U << 1);
 constexpr uint16_t DI_X2 = (1U << 2);
 constexpr uint16_t DI_LIMIT_MASK = (DI_X1 | DI_X2);
 constexpr uint16_t SUBDIVISION_PPR = 4000;
-constexpr uint16_t ACCEL_MS_DEFAULT = 1000;
+constexpr uint16_t ACCEL_MS_DEFAULT = 100;
 constexpr int32_t TRACK_ERR_DEFAULT = 4000;
 constexpr uint32_t SEND_INTERVAL_MS = 15;
 constexpr uint32_t READ_TIMEOUT_MS = 150;
@@ -84,26 +84,25 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @User: Standard
     AP_GROUPINFO("SLAVE_ID", 1, AP_ModbusSteering, slave_id, 1),
 
-    // 2 was REG_ADDR (position register is fixed) and should not be re-used
     // @Param: OUT_REV
     // @DisplayName: Rudder Lock-to-Lock Turns
     // @Description: Output-shaft turns lock-to-lock. If >0, travel sanity uses OUT_REV*RATIO*4000.
     // @Range: 0 20
     // @User: Standard
-    AP_GROUPINFO("OUT_REV", 8, AP_ModbusSteering, out_rev, 4),
+    AP_GROUPINFO("OUT_REV", 6, AP_ModbusSteering, out_rev, 4),
 
     // @Param: RATIO
     // @DisplayName: Gearbox Ratio
     // @Description: Gearbox ratio (motor rev per output rev)
     // @Range: 1 200
     // @User: Standard
-    AP_GROUPINFO("RATIO", 9, AP_ModbusSteering, ratio, 25),
+    AP_GROUPINFO("RATIO", 7, AP_ModbusSteering, ratio, 10),
 
     // @Param: MAX_STEPS
     // @DisplayName: Maximum Steering Steps
     // @Description: Half-travel pulses. Dual-limit cal overwrites with measured half-travel.
     // @User: Standard
-    AP_GROUPINFO("MAX_STEPS", 3, AP_ModbusSteering, max_steps, 200000),
+    AP_GROUPINFO("MAX_STEPS", 2, AP_ModbusSteering, max_steps, 100000),
 
     // @Param: START_SPD
     // @DisplayName: Positioning start speed
@@ -111,7 +110,7 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Units: RPM
     // @Range: 2 300
     // @User: Standard
-    AP_GROUPINFO("START_SPD", 4, AP_ModbusSteering, start_speed, 15),
+    AP_GROUPINFO("START_SPD", 3, AP_ModbusSteering, start_speed, 15),
 
     // @Param: MAX_SPD
     // @DisplayName: Armed run speed
@@ -119,38 +118,36 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Units: RPM
     // @Range: 1 3000
     // @User: Standard
-    AP_GROUPINFO("MAX_SPD", 5, AP_ModbusSteering, max_speed, 1300),
+    AP_GROUPINFO("MAX_SPD", 4, AP_ModbusSteering, max_speed, 600),
 
     // @Param: POS_DB
     // @DisplayName: Position Deadband
     // @Description: Skip a new position write if the stick target changed by less than this (pulses).
     // @Range: 0 50000
     // @User: Standard
-    AP_GROUPINFO("POS_DB", 6, AP_ModbusSteering, pos_db, 500),
+    AP_GROUPINFO("POS_DB", 5, AP_ModbusSteering, pos_db, 500),
 
-    // 7 was RET_SLEW (unused) and should not be re-used
     // @Param: RST_CH
     // @DisplayName: Alarm reset RC channel
     // @Description: RC channel that clears the CL57R alarm on a rising edge (PWM above 1800). 0 disables.
     // @Range: 0 16
     // @User: Standard
-    AP_GROUPINFO("RST_CH", 10, AP_ModbusSteering, rst_ch, 0),
+    AP_GROUPINFO("RST_CH", 8, AP_ModbusSteering, rst_ch, 0),
 
     // @Param: CAL_CH
     // @DisplayName: Calibration RC channel
     // @Description: RC channel that starts dual-limit calibration on a rising edge. Ignored while armed. 0 disables.
     // @Range: 0 16
     // @User: Standard
-    AP_GROUPINFO("CAL_CH", 11, AP_ModbusSteering, cal_ch, 0),
+    AP_GROUPINFO("CAL_CH", 9, AP_ModbusSteering, cal_ch, 0),
 
-    // 15 was CAL_MODE (dual-limit is the only path) and should not be re-used
     // @Param: CAL_MTH
     // @DisplayName: First limit method
     // @Description: CL57R home method for the first leg (reg 0x0040). 17 = X2 N-OT, 18 = X1 P-OT.
     // @Values: 17:NegativeLimit,18:PositiveLimit
     // @Range: 17 18
     // @User: Standard
-    AP_GROUPINFO("CAL_MTH", 12, AP_ModbusSteering, cal_mth, 17),
+    AP_GROUPINFO("CAL_MTH", 10, AP_ModbusSteering, cal_mth, 18),
 
     // @Param: HOME_SPD
     // @DisplayName: Native home SEEK speed
@@ -158,7 +155,7 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Units: RPM
     // @Range: 5 3000
     // @User: Standard
-    AP_GROUPINFO("HOME_SPD", 13, AP_ModbusSteering, home_speed, 500),
+    AP_GROUPINFO("HOME_SPD", 11, AP_ModbusSteering, home_speed, 150),
 
     // @Param: CRAWL_SPD
     // @DisplayName: Native home crawl speed
@@ -166,14 +163,14 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Units: RPM
     // @Range: 5 300
     // @User: Standard
-    AP_GROUPINFO("CRAWL_SPD", 16, AP_ModbusSteering, crawl_speed, 200),
+    AP_GROUPINFO("CRAWL_SPD", 13, AP_ModbusSteering, crawl_speed, 100),
 
     // @Param: CAL_TRIG
     // @DisplayName: Calibration trigger
     // @Description: GCS trigger. 1 = start calibration. 2 = clear alarm only. Ignored while armed.
     // @Values: 0:None,1:Calibrate,2:ClearAlarm
     // @User: Standard
-    AP_GROUPINFO("CAL_TRIG", 14, AP_ModbusSteering, cal_trig, 0),
+    AP_GROUPINFO("CAL_TRIG", 12, AP_ModbusSteering, cal_trig, 0),
 
     // @Param: LINK_TO
     // @DisplayName: Modbus link timeout
@@ -181,7 +178,7 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Units: ms
     // @Range: 0 30000
     // @User: Standard
-    AP_GROUPINFO("LINK_TO", 17, AP_ModbusSteering, link_timeout, 1500),
+    AP_GROUPINFO("LINK_TO", 14, AP_ModbusSteering, link_timeout, 1500),
 
     // @Param: CAL_TO
     // @DisplayName: Calibration leg timeout
@@ -189,21 +186,21 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Units: s
     // @Range: 0 600
     // @User: Advanced
-    AP_GROUPINFO("CAL_TO", 18, AP_ModbusSteering, cal_timeout_s, 0),
+    AP_GROUPINFO("CAL_TO", 15, AP_ModbusSteering, cal_timeout_s, 0),
 
     // @Param: DI_INV
     // @DisplayName: Invert limit DI X1/X2 (NC switches)
     // @Description: Configure CL57R DI active level for X1 (P-OT) and X2 (N-OT) as inverted for NC switches.
     // @Values: 0:Normal (NO switches),1:InvertX1X2 (NC switches)
     // @User: Standard
-    AP_GROUPINFO("DI_INV", 19, AP_ModbusSteering, di_inv, 0),
+    AP_GROUPINFO("DI_INV", 16, AP_ModbusSteering, di_inv, 1),
 
     // @Param: TRK_ERR
     // @DisplayName: Drive tracking-error limit
     // @Description: Written to CL57R 0x0052. Following error beyond this many pulses raises a drive alarm (e.g. rudder jammed on the mechanical stop). Smaller trips faster.
     // @Range: 400 65535
     // @User: Standard
-    AP_GROUPINFO("TRK_ERR", 20, AP_ModbusSteering, track_err_limit, TRACK_ERR_DEFAULT),
+    AP_GROUPINFO("TRK_ERR", 17, AP_ModbusSteering, track_err_limit, TRACK_ERR_DEFAULT),
 
     // @Param: ACC_MS
     // @DisplayName: Drive accel/decel time
@@ -211,7 +208,7 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Units: ms
     // @Range: 100 2000
     // @User: Standard
-    AP_GROUPINFO("ACC_MS", 23, AP_ModbusSteering, acc_ms, ACCEL_MS_DEFAULT),
+    AP_GROUPINFO("ACC_MS", 18, AP_ModbusSteering, acc_ms, ACCEL_MS_DEFAULT),
 
     AP_GROUPEND
 };
