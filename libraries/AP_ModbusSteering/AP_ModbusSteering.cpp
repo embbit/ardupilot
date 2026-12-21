@@ -604,8 +604,6 @@ void AP_ModbusSteering::consume_rx()
                     }
                     if (zeroed) {
                         _encoder_offset += _encoder_raw;
-                        GCS_SEND_TEXT(MAV_SEVERITY_INFO,
-                                      "CL57R: encoder zeroed, offset %d", (int)_encoder_offset);
                     }
                     _encoder_raw = raw;
                     _encoder_raw_ms = now_ms;
