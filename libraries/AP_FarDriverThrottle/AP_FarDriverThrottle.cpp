@@ -19,6 +19,8 @@ namespace {
     // Временные интервалы (мс)
     // ИСПРАВЛЕНИЕ: Изменено на 500 мс согласно ТЗ вывода телеметрии
     constexpr uint32_t TELEMETRY_TEXT_INTERVAL_MS = 500; 
+    constexpr uint32_t TELEMETRY_FLOAT_INTERVAL_MS = 250;
+    constexpr uint32_t DIAG_INTERVAL_MS = 200;
     constexpr uint32_t REVERSE_GEAR_DELAY_MS = 1000;
     constexpr uint32_t DEFAULT_LINK_TIMEOUT_MS = 1500;
     constexpr uint32_t LINK_WARN_INTERVAL_MS = 2000;
@@ -105,14 +107,17 @@ void AP_FarDriverThrottle::update(float throttle_out) {
             _rx_frames++;
             
             // Отправляем именованные флоаты для графиков в Mission Planner
-            gcs().send_named_float("OUTBM_Volt", telemetry_data.voltage);
-            gcs().send_named_float("OUTBM_Curr", telemetry_data.current);
-            gcs().send_named_float("OUTBM_Temp", (float)telemetry_data.temperature_mot); // Исправлено имя поля
-            gcs().send_named_float("OUTBM_RPM",  (float)telemetry_data.rpm);
-            
-            // ИСПРАВЛЕНИЕ: Вывод новых линейных и фазных токов на графики GCS телеметрии
-            gcs().send_named_float("OUTBM_LCurr", telemetry_data.line_current);
-            gcs().send_named_float("OUTBM_PCurr", telemetry_data.phase_current);
+            if (now - _last_telem_float_ms >= TELEMETRY_FLOAT_INTERVAL_MS) {
+                _last_telem_float_ms = now;
+                gcs().send_named_float("OUTBM_Volt", telemetry_data.voltage);
+                gcs().send_named_float("OUTBM_Curr", telemetry_data.current);
+                gcs().send_named_float("OUTBM_Temp", (float)telemetry_data.temperature_mot); // Исправлено имя поля
+                gcs().send_named_float("OUTBM_RPM",  (float)telemetry_data.rpm);
+                
+                // ИСПРАВЛЕНИЕ: Вывод новых линейных и фазных токов на графики GCS телеметрии
+                gcs().send_named_float("OUTBM_LCur", telemetry_data.line_current);
+                gcs().send_named_float("OUTBM_PCur", telemetry_data.phase_current);
+            }
 
             // Текстовый вывод в консоль GCS по таймеру
             static uint32_t last_gcs_text_ms = 0;
@@ -129,13 +134,6 @@ void AP_FarDriverThrottle::update(float throttle_out) {
                                 telemetry_data.charge_state);
             }
         }
-    }
-
-    // Diagnostics: raw RX activity so wiring/framing issues are visible
-    if (now - _last_diag_ms >= 1000U) {
-        _last_diag_ms = now;
-        gcs().send_named_float("FD_RxBytes", (float)_rx_bytes);
-        gcs().send_named_float("FD_RxFrame", (float)_rx_frames);
     }
 
     // Watchdog: only a valid telemetry frame proves the link. Trigger the
@@ -225,4 +223,15 @@ void AP_FarDriverThrottle::update(float throttle_out) {
     uint8_t tx_packet[PACKET_SIZE_BYTES];
     fardriver_create_power_packet(CurrentPower, CurrentDir, tx_packet);
     _uart->write(tx_packet, PACKET_SIZE_BYTES);
+
+    if (now - _last_diag_ms >= DIAG_INTERVAL_MS) {
+        _last_diag_ms = now;
+        gcs().send_named_float("FD_RxBytes", (float)_rx_bytes);
+        gcs().send_named_float("FD_RxFrame", (float)_rx_frames);
+        gcs().send_named_float("FD_Power", (float)CurrentPower);
+        gcs().send_named_float("FD_Dir", (float)CurrentDir);
+        gcs().send_named_float("FD_Thr", throttle_out);
+        gcs().send_named_float("FD_Tgt", target_dir == DIRECTION_REVERSE
+                                          ? -(float)target_power : (float)target_power);
+    }
 }

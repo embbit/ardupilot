@@ -29,6 +29,7 @@ class AP_FarDriverThrottle
         uint32_t _last_rx_ms = 0;
         uint32_t _last_link_warn_ms = 0;
         uint32_t _last_diag_ms = 0;
+        uint32_t _last_telem_float_ms = 0;
         uint32_t _rx_bytes = 0;
         uint32_t _rx_frames = 0;
         bool _link_failsafe = false;
