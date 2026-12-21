@@ -266,7 +266,7 @@ bool AP_Arming_Rover::modbus_steering_checks(bool report)
         return false;
     }
     if (!rover.modbus_steering.homed()) {
-        check_failed(report, "CL57R not calibrated");
+        check_failed(report, "CL57R not calibrated (OB_STR_CAL_TRIG=1)");
         return false;
     }
     if (rover.modbus_steering.alarmed()) {
