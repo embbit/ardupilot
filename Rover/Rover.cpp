@@ -564,21 +564,51 @@ void Rover::fardriver_throttle_update()
     float current_throttle = g2.motors.get_throttle();
     fardriver_throttle.update(current_throttle);
 
-    // Throttle failsafe: if the FarDriver telemetry link was up and went
-    // silent while armed, cut propulsion by disarming. Steering keeps working
-    // while disarmed for bench checks.
+    // Throttle failsafe: link loss, charging interlock, motor-controller link
+    // loss or motor stall while armed -> disarm after 200 ms debounce.
     static uint32_t throttle_failsafe_ms;
-    if (arming.is_armed() && fardriver_throttle.enabled() && fardriver_throttle.link_failsafe()) {
+    static uint8_t throttle_failsafe_cause;
+    uint8_t cause = 0;
+    if (arming.is_armed() && fardriver_throttle.enabled()) {
+        if (fardriver_throttle.link_failsafe()) {
+            cause = 1;
+        } else if (fardriver_throttle.charging()) {
+            cause = 2;
+        } else if (fardriver_throttle.drive_fault()) {
+            cause = 3;
+        } else if (fardriver_throttle.motor_stalled()) {
+            cause = 4;
+        }
+    }
+    if (cause != 0) {
         const uint32_t now_ms = AP_HAL::millis();
-        if (throttle_failsafe_ms == 0) {
+        if (throttle_failsafe_ms == 0 || throttle_failsafe_cause != cause) {
             throttle_failsafe_ms = now_ms;
+            throttle_failsafe_cause = cause;
         } else if ((now_ms - throttle_failsafe_ms) >= 200U) {
             throttle_failsafe_ms = 0;
-            GCS_SEND_TEXT(MAV_SEVERITY_CRITICAL, "FarDriver: throttle failsafe, disarming");
+            throttle_failsafe_cause = 0;
+            switch (cause) {
+            case 1:
+                GCS_SEND_TEXT(MAV_SEVERITY_CRITICAL, "FarDriver: throttle failsafe, disarming");
+                break;
+            case 2:
+                GCS_SEND_TEXT(MAV_SEVERITY_CRITICAL, "FarDriver: charging, disarming");
+                break;
+            case 3:
+                GCS_SEND_TEXT(MAV_SEVERITY_CRITICAL, "FarDriver: motor controller link lost, disarming");
+                break;
+            case 4:
+                GCS_SEND_TEXT(MAV_SEVERITY_CRITICAL, "FarDriver: motor stall, disarming");
+                break;
+            default:
+                break;
+            }
             arming.disarm(AP_Arming::Method::FAILSAFE_ACTION_TERMINATE);
         }
     } else {
         throttle_failsafe_ms = 0;
+        throttle_failsafe_cause = 0;
     }
 }
 

@@ -104,7 +104,8 @@ bool AP_Arming_Rover::pre_arm_checks(bool report)
 #endif
             & parameter_checks(report)
             & mode_checks(report)
-            & modbus_steering_checks(report));
+            & modbus_steering_checks(report)
+            & fardriver_throttle_checks(report));
 #pragma clang diagnostic pop
 }
 
@@ -279,7 +280,23 @@ bool AP_Arming_Rover::modbus_steering_checks(bool report)
     return true;
 }
 
+bool AP_Arming_Rover::fardriver_throttle_checks(bool report)
+{
+    if (!rover.fardriver_throttle.enabled()) {
+        return true;
+    }
+    if (rover.fardriver_throttle.charging()) {
+        check_failed(report, "FarDriver charging");
+        return false;
+    }
+    if (rover.fardriver_throttle.overheated()) {
+        check_failed(report, "FarDriver overheat");
+        return false;
+    }
+    return true;
+}
+
 bool AP_Arming_Rover::mandatory_checks(bool report)
 {
-    return modbus_steering_checks(report) & AP_Arming::mandatory_checks(report);
+    return modbus_steering_checks(report) & fardriver_throttle_checks(report) & AP_Arming::mandatory_checks(report);
 }

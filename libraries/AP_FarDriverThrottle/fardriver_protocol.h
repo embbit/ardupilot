@@ -16,9 +16,10 @@ typedef struct {
     float current;
     float line_current;   
     float phase_current;  
-    uint8_t temperature_mot;
-    uint8_t temperature_ecu;
+    int8_t temperature_mot;
+    int8_t temperature_ecu;
     uint8_t charge_state;
+    uint8_t status;       // byte 10 status bits
 } FardriverTelemetry;
 
 #ifdef __cplusplus

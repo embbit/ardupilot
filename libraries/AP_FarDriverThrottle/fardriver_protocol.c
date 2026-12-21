@@ -81,22 +81,24 @@ bool fardriver_parse_telemetry(uint8_t byte, FardriverTelemetry *out_telemetry)
                     out_telemetry->rpm = (rx_buffer[2] << 8) | rx_buffer[3];
 
                     uint16_t raw_curr = (rx_buffer[4] << 8) | rx_buffer[5];
-                    out_telemetry->current = (float)raw_curr / 4.0f;                
+                    // 0xFFFF/out-of-range = invalid (controller sends it during stop/coast)
+                    out_telemetry->current = (raw_curr <= 2720) ? ((float)raw_curr / 4.0f) : 0.0f;
                     
                     uint16_t raw_volt = (rx_buffer[6] << 8) | rx_buffer[7];
-                    out_telemetry->voltage = (float)raw_volt / 10.0f;
+                    out_telemetry->voltage = (raw_volt <= 840) ? ((float)raw_volt / 10.0f) : 0.0f;
                     
-                    out_telemetry->temperature_mot = rx_buffer[8];
-                    out_telemetry->temperature_ecu = rx_buffer[9];
+                    out_telemetry->temperature_mot = (int8_t)rx_buffer[8];
+                    out_telemetry->temperature_ecu = (int8_t)rx_buffer[9];
+                    out_telemetry->status = rx_buffer[10];
                     // ТЗ АНК: байт 11 не определён, заряд АКБ % в байте 12
                     out_telemetry->charge_state    = rx_buffer[12];
 
                     // Байты 16-17: ток линии (макс), 18-19: фазный ток (макс), 1/4 А
                     uint16_t raw_line_curr = (rx_buffer[16] << 8) | rx_buffer[17];
-                    out_telemetry->line_current = (float)raw_line_curr / 4.0f;
+                    out_telemetry->line_current = (raw_line_curr <= 1400) ? ((float)raw_line_curr / 4.0f) : 0.0f;
 
                     uint16_t raw_phase_curr = (rx_buffer[18] << 8) | rx_buffer[19];
-                    out_telemetry->phase_current = (float)raw_phase_curr / 4.0f;
+                    out_telemetry->phase_current = (raw_phase_curr <= 2720) ? ((float)raw_phase_curr / 4.0f) : 0.0f;
 
                     return true;
                 }
