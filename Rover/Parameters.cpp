@@ -201,7 +201,12 @@ const AP_Param::Info Rover::var_info[] = {
 
 
 
+    // @Group: OB_STR_
+    // @Path: ../libraries/AP_ModbusSteering/AP_ModbusSteering.cpp
     GOBJECT(modbus_steering, "OB_STR_", AP_ModbusSteering),
+
+    // @Group: OB_THR_
+    // @Path: ../libraries/AP_FarDriverThrottle/AP_FarDriverThrottle.cpp
     GOBJECT(fardriver_throttle, "OB_THR_", AP_FarDriverThrottle),
 
 

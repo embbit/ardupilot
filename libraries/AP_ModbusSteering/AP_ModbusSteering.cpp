@@ -93,7 +93,6 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Param: OUT_REV
     // @DisplayName: Rudder Lock-to-Lock Turns
     // @Description: Output-shaft turns lock-to-lock. If >0, travel sanity uses OUT_REV*RATIO*4000.
-    // @Units: rev
     // @Range: 0 20
     // @User: Standard
     AP_GROUPINFO("OUT_REV", 8, AP_ModbusSteering, out_rev, 4),
@@ -130,7 +129,6 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Param: POS_DB
     // @DisplayName: Position Deadband
     // @Description: Skip a new position write if the stick target changed by less than this (pulses).
-    // @Units: pulses
     // @Range: 0 50000
     // @User: Standard
     AP_GROUPINFO("POS_DB", 6, AP_ModbusSteering, pos_db, 500),
@@ -219,7 +217,6 @@ const AP_Param::GroupInfo AP_ModbusSteering::var_info[] = {
     // @Param: TRK_ERR
     // @DisplayName: Drive tracking-error limit
     // @Description: Written to CL57R 0x0052. Following error beyond this many pulses raises a drive alarm (e.g. rudder jammed on the mechanical stop). Smaller trips faster.
-    // @Units: pulses
     // @Range: 400 65535
     // @User: Standard
     AP_GROUPINFO("TRK_ERR", 20, AP_ModbusSteering, track_err_limit, TRACK_ERR_DEFAULT),
