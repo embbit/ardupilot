@@ -1,5 +1,7 @@
 #include "AP_FarDriverThrottle.h"
 #include <GCS_MAVLink/GCS.h>
+#include <AP_BattMonitor/AP_BattMonitor.h>
+#include <AP_BattMonitor/AP_BattMonitor_Backend.h>
 #include <cmath>
 
 extern const AP_HAL::HAL& hal;
@@ -21,6 +23,7 @@ namespace {
     constexpr uint32_t TELEMETRY_TEXT_INTERVAL_MS = 500; 
     constexpr uint32_t TELEMETRY_FLOAT_INTERVAL_MS = 250;
     constexpr uint32_t DIAG_INTERVAL_MS = 200;
+    constexpr uint32_t BATTERY_INTERVAL_MS = 250;
     constexpr uint32_t REVERSE_GEAR_DELAY_MS = 1000;
     constexpr uint32_t REVERSE_STOP_FRESH_MS = 500;
     constexpr uint16_t REVERSE_STOP_RPM = 20;
@@ -110,6 +113,9 @@ void AP_FarDriverThrottle::update(float throttle_out) {
         if (fardriver_parse_telemetry(b, &telemetry_data)) {
             _last_rx_ms = now;
             _last_rpm = telemetry_data.rpm;
+            _batt_voltage = telemetry_data.voltage;
+            _batt_current = telemetry_data.current;
+            _batt_soc = (telemetry_data.charge_state <= 100) ? telemetry_data.charge_state : 255;
             _rx_frames++;
             
             // Отправляем именованные флоаты для графиков в Mission Planner
@@ -167,6 +173,25 @@ void AP_FarDriverThrottle::update(float throttle_out) {
             gcs().send_text(MAV_SEVERITY_NOTICE, "FarDriver: link restored");
         }
     }
+
+#if AP_BATTERY_ENABLED && AP_BATTERY_SCRIPTING_ENABLED
+    // Feed FarDriver battery data into AP_BattMonitor (configured as Scripting)
+    // so ArduPilot sends BATTERY_STATUS to the GCS and QGC shows SOC/voltage/current.
+    if (now - _last_batt_ms >= BATTERY_INTERVAL_MS) {
+        _last_batt_ms = now;
+        BattMonitorScript_State bs{};
+        bs.voltage = _batt_voltage;
+        if (!_link_failsafe && _batt_soc != 255) {
+            bs.healthy = true;
+            bs.capacity_remaining_pct = _batt_soc;
+            bs.current_amps = _batt_current;
+        } else {
+            bs.healthy = false;
+            bs.capacity_remaining_pct = UINT8_MAX;
+        }
+        AP::battery().handle_scripting(0, bs);
+    }
+#endif
 
     // Логика отправки команд управления на FarDriver (раз в SEND_INTERVAL_MS)
     if (now - _last_send_ms < SEND_INTERVAL_MS) {

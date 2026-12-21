@@ -5,5 +5,5 @@ def bld(bld):
             'AP_FarDriverThrottle.cpp',
             'fardriver_protocol.c',
         ],
-        use=['AP_HAL', 'AP_Param', 'AP_Vehicle'],
+        use=['AP_HAL', 'AP_Param', 'AP_Vehicle', 'AP_BattMonitor'],
     )
