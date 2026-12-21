@@ -20,8 +20,6 @@ namespace {
     constexpr uint32_t PACKET_SIZE_BYTES = 16;
 
     // Временные интервалы (мс)
-    // ИСПРАВЛЕНИЕ: Изменено на 500 мс согласно ТЗ вывода телеметрии
-    constexpr uint32_t TELEMETRY_TEXT_INTERVAL_MS = 500; 
     constexpr uint32_t TELEMETRY_FLOAT_INTERVAL_MS = 250;
     constexpr uint32_t DIAG_INTERVAL_MS = 200;
     constexpr uint32_t BATTERY_INTERVAL_MS = 250;
@@ -282,20 +280,6 @@ void AP_FarDriverThrottle::update(float throttle_out) {
                 gcs().send_named_float("OUTBM_PCur", telemetry_data.phase_current);
             }
 
-            // Текстовый вывод в консоль GCS по таймеру
-            static uint32_t last_gcs_text_ms = 0;
-            if (now - last_gcs_text_ms >= TELEMETRY_TEXT_INTERVAL_MS) {
-                last_gcs_text_ms = now;
-
-                // В лог консоли выводим полные расширенные данные по токам и заряду АКБ
-                gcs().send_text(MAV_SEVERITY_INFO, "OUTB_MOT: RPM: %u | Bat: %.1fV | %.1fA | LineCur: %.1fA | PhaseCur: %.1fA | SOC: %d%%", 
-                                telemetry_data.rpm, 
-                                (double)telemetry_data.voltage, 
-                                (double)telemetry_data.current,
-                                (double)telemetry_data.line_current,
-                                (double)telemetry_data.phase_current,
-                                telemetry_data.charge_state);
-            }
         }
     }
 
