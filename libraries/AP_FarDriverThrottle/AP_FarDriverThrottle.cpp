@@ -36,7 +36,7 @@ namespace {
     
     // Шаги изменения мощности (Slew Rate)
     constexpr uint8_t POWER_RAMP_UP_STEP = 1;
-    constexpr uint8_t POWER_RAMP_DOWN_STEP = 2;
+    constexpr uint8_t POWER_RAMP_DOWN_STEP = 10;
     constexpr uint8_t POWER_REVERSE_BRAKE_STEP = 5;
 
     // Направления движения контроллера FarDriver
