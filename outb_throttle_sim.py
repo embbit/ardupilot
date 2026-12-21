@@ -82,15 +82,14 @@ def run_fardriver_simulator():
                         tx_buf[8] = motor_state["temperature_mot"] & 0xFF
                         tx_buf[9] = motor_state["temperature_ecu"] & 0xFF
                         tx_buf[10] = 0x02  # Статус: Связь с контроллером ОК
-                        tx_buf[11] = motor_state["charge_state"]
-                        tx_buf[12] = 0x00 
+                        tx_buf[12] = motor_state["charge_state"]
                         
-                        # Байты 16-17: Линейный ток (дискреты 1/4 А)
+                        # Байты 16-17: Линейный ток (макс), дискреты 1/4 А
                         raw_line_curr = int(motor_state["line_current"] * 4)
                         tx_buf[16] = (raw_line_curr >> 8) & 0xFF
                         tx_buf[17] = raw_line_curr & 0xFF
 
-                        # Байты 18-19: Фазный ток (дискреты 1/4 А)
+                        # Байты 18-19: Фазный ток (макс), дискреты 1/4 А
                         raw_phase_curr = int(motor_state["phase_current"] * 4)
                         tx_buf[18] = (raw_phase_curr >> 8) & 0xFF
                         tx_buf[19] = raw_phase_curr & 0xFF
